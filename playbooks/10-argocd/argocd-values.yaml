@@ -36,9 +36,16 @@ notifications:
 controller:
   networkPolicy:
     create: true
+  # The controller lists all watched kinds at start and every 10 minutes. Each
+  # sync operation also loads the OpenAPI schema of the cluster. Many syncs at
+  # the same time can thus use more than 1 GiB for some seconds. GOMEMLIMIT
+  # starts garbage collection at approximately 90% of the memory limit.
+  env:
+    - name: GOMEMLIMIT
+      value: 1800MiB
   resources:
-    requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi}
-    limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 1Gi}
+    requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi}
 server:
   service:
     type: ClusterIP
