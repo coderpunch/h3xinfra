@@ -30,7 +30,7 @@ concurrency:
 env:
   # renovate: datasource=github-releases depName=renovatebot/renovate
   RENOVATE_VERSION: 45.1.0
-  # renovate 44.x needs node ^24.11
+  # renovate 45.x needs node ^24.22.3 or ^26.13.1
   # renovate: datasource=node-version depName=node
   NODE_VERSION: 26.13.1
   # renovate: datasource=github-releases depName=helm/helm
