@@ -154,6 +154,12 @@ class ArgoCDTests(unittest.TestCase):
                     for bound in ("requests", "limits"):
                         self.assertTrue({"cpu", "memory", "ephemeral-storage"} <= container["resources"][bound].keys())
 
+    def test_controller_collects_garbage_before_its_memory_limit(self):
+        controller = self.resource("StatefulSet", "h3xinfra-argocd-main-application-controller")
+        container = controller["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["resources"]["limits"]["memory"], "2Gi")
+        self.assertIn({"name": "GOMEMLIMIT", "value": "1800MiB"}, container["env"])
+
     def test_crds_retained_and_no_apps_adopted(self):
         crds = [doc for doc in self.docs if doc["kind"] == "CustomResourceDefinition"]
         self.assertGreaterEqual(len(crds), 3)

@@ -147,8 +147,16 @@ for DNS, Keycloak HTTPS, Git/Helm sources and Kubernetes APIs. Upstream componen
 policies allow cluster-internal metrics access. Service IPs prefer dual stack.
 
 This installation has a single replica with limits for CPU, memory and temporary
-storage. The limits include init containers and the Redis credential hook. The
-Redis and repository caches are disposable. Thus, no PVC or Longhorn volume is
+storage. The limits include init containers and the Redis credential hook.
+
+The application controller has a memory limit of 2 GiB. It lists all watched
+kinds of the cluster at start and every 10 minutes. Each sync operation also
+loads the OpenAPI schema of the cluster. A sync of many Applications at the
+same time can thus use more than 1 GiB for some seconds. `GOMEMLIMIT` is
+`1800MiB`. Thus, the Go runtime starts garbage collection before the
+container gets to its memory limit.
+
+The Redis and repository caches are disposable. Thus, no PVC or Longhorn volume is
 necessary. The durable state is in Kubernetes. It includes the Application,
 ApplicationSet and AppProject objects, the repository/cluster Secrets, and the
 configuration.
