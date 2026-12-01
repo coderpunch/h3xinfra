@@ -253,6 +253,16 @@
               v1: "12"
               v2: "31"
 
+            # Fast replica rebuild stays off. With engines v1.12.1 and v1.13.0,
+            # a fast rebuild can skip a snapshot file that a purge or coalesce
+            # changed. The rebuilt replica then does not have all the data
+            # (longhorn/longhorn#14096), and the fast-check mode does not find
+            # it. Engine v1.12.2 and chart 1.13.1 have the fix. Keep this
+            # setting off until all volumes use a fixed engine.
+            fastReplicaRebuildEnabled:
+              v1: "false"
+              v2: "false"
+
             # V2 and dedicated block disks are parked. Re-enabling requires a new
             # storage design and prerequisites; there is no inventory opt-in.
             v2DataEngine: false
