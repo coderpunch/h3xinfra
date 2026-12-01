@@ -103,6 +103,7 @@ class LonghornNativeResourceTests(unittest.TestCase):
             "nodeDrainPolicy": "block-for-eviction-if-contains-last-replica",
             "orphanResourceAutoDeletion": "instance",
             "orphanResourceAutoDeletionGracePeriod": "300",
+            "fastReplicaRebuildEnabled": {"v1": "false", "v2": "false"},
         }
         self.assertEqual({key: settings[key] for key in expected}, expected)
 

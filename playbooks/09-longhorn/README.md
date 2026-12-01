@@ -114,6 +114,25 @@ Do not run the full standup playbook as a shortcut. A rollback changes how
 Longhorn handles a node failure again. A rollback requires an explicit
 operational decision.
 
+## Engine Versions
+
+Engines v1.12.1 and v1.13.0 have two replica-rebuild bugs that can lose data:
+[longhorn#14096](https://github.com/longhorn/longhorn/issues/14096) and
+[longhorn#14447](https://github.com/longhorn/longhorn/issues/14447). Engine
+v1.12.2 has the fixes for both. Chart 1.13.1 will also have them.
+
+Until all volumes use a fixed engine, do these rules:
+
+- Keep `fastReplicaRebuildEnabled` off. This setting prevents #14096.
+- Do node reboots and evictions only when necessary. Each one starts replica
+  rebuilds, and #14447 can occur during a rebuild.
+
+The interim engine image `longhornio/longhorn-engine:v1.12.2` is an
+EngineImage object in the cluster. No Helm value sets it. Upgrade the engines
+one volume at a time, as the attended engine-upgrade rule above tells. After
+the chart upgrade to 1.13.1, upgrade the engines to 1.13.1 in the same way.
+Remove an old engine image only when its reference count is 0.
+
 ## Attended Teardown
 
 Teardown is destructive. The Longhorn 1.13.0 Helm pre-delete Job runs
