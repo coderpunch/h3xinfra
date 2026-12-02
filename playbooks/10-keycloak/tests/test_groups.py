@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 import jinja2
@@ -34,10 +35,22 @@ class KeycloakGroupsTests(unittest.TestCase):
             for test in sorted((LAYER / "tests").glob("*.tftest.hcl")):
                 shutil.copyfile(test, target / "tests" / test.name)
             env = dict(os.environ, TF_DATA_DIR=str(target / ".terraform"), TF_IN_AUTOMATION="1", TF_INPUT="0")
-            for arguments in (["init", "-backend=false", "-lockfile=readonly"], ["test"]):
-                result = subprocess.run([TERRAFORM, *arguments, "-no-color"], cwd=target, env=env,
-                                        capture_output=True, text=True, timeout=300)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # init downloads the providers from GitHub when no plugin cache has
+            # them. GitHub sometimes refuses a download for a short time
+            # ("618 jwt:expired"). Thus, if init fails, try it again after 5 s
+            # and after 15 s. "terraform test" uses mock providers only.
+            for wait in (5, 15, 0):
+                result = self.terraform(["init", "-backend=false", "-lockfile=readonly"], target, env)
+                if result.returncode == 0 or not wait:
+                    break
+                time.sleep(wait)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = self.terraform(["test"], target, env)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def terraform(self, arguments, directory, env):
+        return subprocess.run([TERRAFORM, *arguments, "-no-color"], cwd=directory, env=env,
+                              capture_output=True, text=True, timeout=300)
 
     def render_tfvars(self, keycloak):
         plays = yaml.safe_load((LAYER / "standup.yml").read_text())
