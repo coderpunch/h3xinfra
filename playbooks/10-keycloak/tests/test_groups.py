@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 import jinja2
@@ -34,10 +35,27 @@ class KeycloakGroupsTests(unittest.TestCase):
             for test in sorted((LAYER / "tests").glob("*.tftest.hcl")):
                 shutil.copyfile(test, target / "tests" / test.name)
             env = dict(os.environ, TF_DATA_DIR=str(target / ".terraform"), TF_IN_AUTOMATION="1", TF_INPUT="0")
-            for arguments in (["init", "-backend=false", "-lockfile=readonly"], ["test"]):
-                result = subprocess.run([TERRAFORM, *arguments, "-no-color"], cwd=target, env=env,
-                                        capture_output=True, text=True, timeout=300)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # init downloads the providers from GitHub when no plugin cache has
+            # them. GitHub sometimes refuses a download for a short time
+            # ("618 jwt:expired"), or the download stops and init does not end.
+            # Thus, if init fails or does not end in 90 s, try it again after
+            # 5 s and after 15 s. The 3 attempts fit in the 15 min CI job.
+            # "terraform test" uses mock providers only.
+            for wait in (5, 15, 0):
+                try:
+                    result = self.terraform(["init", "-backend=false", "-lockfile=readonly"], target, env, 90)
+                except subprocess.TimeoutExpired as error:
+                    result = subprocess.CompletedProcess(error.cmd, 1, "", f"terraform init timed out after {error.timeout} s")
+                if result.returncode == 0 or not wait:
+                    break
+                time.sleep(wait)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            result = self.terraform(["test"], target, env, 300)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def terraform(self, arguments, directory, env, timeout):
+        return subprocess.run([TERRAFORM, *arguments, "-no-color"], cwd=directory, env=env,
+                              capture_output=True, text=True, timeout=timeout)
 
     def render_tfvars(self, keycloak):
         plays = yaml.safe_load((LAYER / "standup.yml").read_text())
