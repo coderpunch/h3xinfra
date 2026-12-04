@@ -1,0 +1,68 @@
+{{- $policy := .Values.hubbleNetworkPolicy }}
+{{- if $policy.enabled }}
+---
+# Ingress allowlist for the Hubble Relay pods.
+#
+# The relay serves the flows of all nodes on port 4245. Only the Hubble UI
+# backend needs that port. Prometheus reads the relay metrics on port 9966.
+# No other policy selects the relay pods, so this is their full ingress
+# allowlist.
+#
+# The agent always admits the local host (allow-localhost), so the kubelet
+# probes on port 4222 need no rule. kubectl port-forward (also
+# `cilium hubble port-forward`) connects inside the pod. This policy does not
+# apply to it. The relay connects to the agents (hubble-peer); this policy
+# does not limit egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-cilium-post.fullname" . }}-hubble-relay
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-cilium-post.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: hubble-relay
+  policyTypes:
+    - Ingress
+  ingress:
+    # Hubble UI backend in the same namespace (FLOWS_API_ADDR hubble-relay:80).
+    - from:
+        - podSelector:
+            matchLabels:
+              k8s-app: hubble-ui
+      ports:
+        # hubble-relay container port `grpc`; Service hubble-relay maps 80 to it.
+        - protocol: TCP
+          port: 4245
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ required "hubbleNetworkPolicy.prometheusNamespace is required" $policy.prometheusNamespace | quote }}
+          podSelector:
+            matchLabels:
+              {{- toYaml (required "hubbleNetworkPolicy.prometheusPodLabels is required" $policy.prometheusPodLabels) | nindent 14 }}
+      ports:
+        # hubble-relay container port `prometheus` (Service hubble-relay-metrics).
+        - protocol: TCP
+          port: 9966
+---
+# The Hubble UI admits no pod. No route on the shared Gateway sends traffic
+# to it. Use kubectl port-forward (or `cilium hubble ui`), which connects
+# inside the pod. The kubelet probes come from the local host, which the agent
+# always admits. The UI backend connects to the relay; that is egress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-cilium-post.fullname" . }}-hubble-ui
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-cilium-post.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      k8s-app: hubble-ui
+  policyTypes:
+    - Ingress
+{{- end }}

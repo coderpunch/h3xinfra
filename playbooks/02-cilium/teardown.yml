@@ -10,7 +10,7 @@
   gather_facts: false
 
   tasks:
-  - name: Uninstall Cilium host firewall policy via Helm
+  - name: Uninstall Cilium host firewall and Hubble policies via Helm
     kubernetes.core.helm:
       name: "{{ cilium.release_name_prefix }}-post"
       namespace: "{{ cilium.namespace }}"

@@ -49,7 +49,7 @@ class HostFirewallPlaybookTests(unittest.TestCase):
         self.assertIn("default([])", play_vars["host_fw_nodes"])
 
     def test_policy_release_uses_the_same_switch_and_label(self):
-        helm = task(standup_play(), "Deploy Cilium host firewall policy via Helm")["kubernetes.core.helm"]
+        helm = task(standup_play(), "Deploy Cilium host firewall and Hubble policies via Helm")["kubernetes.core.helm"]
         self.assertEqual(helm["chart_ref"], "{{ playbook_dir }}/charts/h3xinfra-cilium-post")
         fw = helm["values"]["hostFirewall"]
         self.assertEqual(fw["enabled"], "{{ host_fw_enabled | bool }}")
@@ -62,10 +62,10 @@ class HostFirewallPlaybookTests(unittest.TestCase):
         for name in ("Validate the Cilium host firewall settings", "Check that every host firewall node exists"):
             self.assertLess(names.index(name), first_change)
         self.assertLess(names.index("Deploy Cilium via Helm"),
-                        names.index("Deploy Cilium host firewall policy via Helm"))
+                        names.index("Deploy Cilium host firewall and Hubble policies via Helm"))
         for name in ("Label the nodes that enforce the host firewall policy",
                      "Remove the host firewall label from all other nodes"):
-            self.assertLess(names.index("Deploy Cilium host firewall policy via Helm"), names.index(name))
+            self.assertLess(names.index("Deploy Cilium host firewall and Hubble policies via Helm"), names.index(name))
 
     def test_helm_waits_for_the_rollout_before_policy_and_labels(self):
         helm = task(standup_play(), "Deploy Cilium via Helm")["kubernetes.core.helm"]
@@ -183,14 +183,16 @@ class HostFirewallPlaybookLogicTests(unittest.TestCase):
 class HostFirewallChartTests(unittest.TestCase):
     TRUSTED = {"ipv4": ["10.0.0.0/8", "192.168.0.0/16"], "ipv6": ["fc00::/7", "fe80::/10", "::/128"]}
 
-    def test_disabled_chart_renders_nothing(self):
+    def test_disabled_chart_renders_no_host_policy(self):
         result, docs = render({})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(docs, [])
+        # The Hubble NetworkPolicies render by default; see test_hubble_network_policy.py.
+        self.assertEqual([doc for doc in docs if doc["kind"] != "NetworkPolicy"], [])
 
     def test_enabled_chart_renders_deny_only_host_policy(self):
         result, docs = render({"hostFirewall": {"enabled": True, "trustedCIDRs": self.TRUSTED}})
         self.assertEqual(result.returncode, 0, result.stderr)
+        docs = [doc for doc in docs if doc["kind"] != "NetworkPolicy"]
         self.assertEqual(len(docs), 1)
         policy = docs[0]
         self.assertEqual(policy["kind"], "CiliumClusterwideNetworkPolicy")
