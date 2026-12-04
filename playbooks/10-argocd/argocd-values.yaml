@@ -22,6 +22,10 @@ configs:
     # types default to "true" (argo-cd v3.6 argocd-cm.yaml).
     helm.enable: "true"
     jsonnet.enable: "false"
+    # The controller does not watch a kind that it cannot list. Without this
+    # setting, one forbidden list stops the cache sync of the cluster. The
+    # controller has no cluster-wide permission (README.md, "Permissions").
+    resource.respectRBAC: normal
   params:
     # Envoy terminates TLS; the server is ClusterIP-only and ingress is
     # restricted to Gateway pods. OIDC provider TLS verification stays on.
@@ -34,6 +38,12 @@ dex:
 notifications:
   enabled: false
 controller:
+  # No cluster-wide permission. The chart default is all verbs on all
+  # resources. The operator binds a Role in each destination namespace and
+  # lists these namespaces in the cluster Secret (README.md, "Permissions").
+  clusterRoleRules:
+    enabled: true
+    rules: []
   networkPolicy:
     create: true
   # The controller lists all watched kinds at start and every 10 minutes. Each
@@ -47,6 +57,15 @@ controller:
     requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 64Mi}
     limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi}
 server:
+  # The chart default is get, patch and delete on all resources, and this
+  # includes all Secrets. Cluster-wide, the server reads and updates only the
+  # Argo CD objects. A Role in each destination namespace gives the rest.
+  clusterRoleRules:
+    enabled: true
+    rules:
+      - apiGroups: [argoproj.io]
+        resources: [applications, applicationsets]
+        verbs: [get, list, update, watch]
   service:
     type: ClusterIP
   ingress:
