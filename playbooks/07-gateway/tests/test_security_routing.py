@@ -207,15 +207,52 @@ class CoreSecurityRouting(unittest.TestCase):
     def test_gateway_replaces_client_proxy_headers(self):
         docs = render("07-gateway", "h3xinfra-gateway-pre", {"domain": "example.test"})
         gateway = next(d for d in docs if d["kind"] == "Gateway")
-        policy = next(d for d in docs if d["kind"] == "ClientTrafficPolicy")
+        name = gateway["metadata"]["name"]
+        policies = {d["metadata"]["name"]: d for d in docs if d["kind"] == "ClientTrafficPolicy"}
+        self.assertEqual(set(policies), {name, name + "-https"})
+        self.assertEqual(policies[name]["spec"]["targetRefs"], [{
+            "group": "gateway.networking.k8s.io", "kind": "Gateway", "name": name}])
+        # A listener policy replaces the Gateway policy on that listener, so
+        # both policies must remove the same headers.
+        for policy in policies.values():
+            # xForwardedFor detection would make Envoy trust the client header.
+            self.assertNotIn("clientIPDetection", policy["spec"])
+            removed = {h.lower() for h in policy["spec"]["headers"]["earlyRequestHeaders"]["remove"]}
+            self.assertLessEqual({"forwarded", "x-forwarded-for", "x-forwarded-host",
+                                  "x-forwarded-port", "x-forwarded-proto"}, removed)
+        self.assertEqual(policies[name]["spec"]["headers"]["earlyRequestHeaders"],
+                         policies[name + "-https"]["spec"]["headers"]["earlyRequestHeaders"])
+
+    def test_gateway_adds_hsts_only_on_https_and_only_if_absent(self):
+        docs = render("07-gateway", "h3xinfra-gateway-pre", {"domain": "example.test"})
+        gateway = next(d for d in docs if d["kind"] == "Gateway")
+        policy = next(d for d in docs if d["kind"] == "ClientTrafficPolicy"
+                      and d["metadata"]["name"] == gateway["metadata"]["name"] + "-https")
+        https = [l["name"] for l in gateway["spec"]["listeners"] if l["protocol"] == "HTTPS"]
         self.assertEqual(policy["spec"]["targetRefs"], [{
             "group": "gateway.networking.k8s.io", "kind": "Gateway",
-            "name": gateway["metadata"]["name"]}])
-        # xForwardedFor detection would make Envoy trust the client header.
-        self.assertNotIn("clientIPDetection", policy["spec"])
-        removed = {h.lower() for h in policy["spec"]["headers"]["earlyRequestHeaders"]["remove"]}
-        self.assertLessEqual({"forwarded", "x-forwarded-for", "x-forwarded-host",
-                              "x-forwarded-port", "x-forwarded-proto"}, removed)
+            "name": gateway["metadata"]["name"], "sectionName": section} for section in https])
+        # addIfAbsent keeps the value of a backend that sends its own header.
+        self.assertEqual(policy["spec"]["headers"]["lateResponseHeaders"], {"addIfAbsent": [
+            {"name": "Strict-Transport-Security", "value": "max-age=31536000"}]})
+
+    def test_hsts_switch_is_independent_of_header_removal(self):
+        off = render("07-gateway", "h3xinfra-gateway-pre", {
+            "domain": "example.test", "gateway": {"hsts": {"enabled": False}}})
+        policies = [d for d in off if d["kind"] == "ClientTrafficPolicy"]
+        self.assertEqual(len(policies), 1)
+        self.assertNotIn("lateResponseHeaders", policies[0]["spec"]["headers"])
+        only_hsts = render("07-gateway", "h3xinfra-gateway-pre", {
+            "domain": "example.test", "gateway": {"clientTrafficPolicy": {"enabled": False}}})
+        policies = [d for d in only_hsts if d["kind"] == "ClientTrafficPolicy"]
+        self.assertEqual(len(policies), 1)
+        self.assertEqual(set(policies[0]["spec"]["headers"]), {"lateResponseHeaders"})
+
+    def test_hsts_requires_a_value(self):
+        with self.assertRaises(subprocess.CalledProcessError) as failure:
+            render("07-gateway", "h3xinfra-gateway-pre", {
+                "domain": "example.test", "gateway": {"hsts": {"value": ""}}})
+        self.assertIn("gateway.hsts.value is required", failure.exception.stderr)
 
     def test_keycloak_network_policy_is_opt_in(self):
         docs = keycloak_main()
@@ -331,6 +368,13 @@ class CoreSecurityRouting(unittest.TestCase):
                          "{{ gateway.client_traffic_policy.enabled | default(true) }}")
         accepted = tasks[names.index("Wait for the ClientTrafficPolicy to be accepted")]
         self.assertIn("gateway.client_traffic_policy.enabled", accepted["when"])
+        self.assertEqual(values["gateway"]["hsts"], {
+            "enabled": "{{ gateway.hsts.enabled | default(true) }}",
+            "value": "{{ gateway.hsts.value | default('max-age=31536000') }}"})
+        https = tasks[names.index("Wait for the HTTPS ClientTrafficPolicy to be accepted")]
+        self.assertEqual(https["kubernetes.core.k8s_info"]["name"],
+                         "{{ gateway.release_name_prefix }}-pre-shared-https")
+        self.assertIn("gateway.hsts.enabled", https["when"])
 
 
 if __name__ == "__main__":

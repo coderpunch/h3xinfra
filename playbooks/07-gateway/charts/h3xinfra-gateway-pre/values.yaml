@@ -41,6 +41,14 @@ gateway:
       - X-Forwarded-Proto
       - X-Original-Forwarded-For
       - X-Real-IP
+  # Strict-Transport-Security (HSTS) on the HTTPS listeners. Envoy adds the
+  # header only to a response that does not have it. Thus, a backend that
+  # sends its own value keeps that value. See templates/clienttrafficpolicy.yaml.
+  # Add includeSubDomains only when all names below the domain use HTTPS only.
+  # Do not add preload.
+  hsts:
+    enabled: true
+    value: "max-age=31536000"
   # Telemetry plumbed into the EnvoyProxy resource referenced by the
   # GatewayClass. Prometheus is enabled by default in Envoy Gateway; `matches`
   # can be used to opt-in additional histograms / per-endpoint stats. Leave
