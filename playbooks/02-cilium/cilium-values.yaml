@@ -132,6 +132,16 @@ autoDirectNodeRoutes : true
 extraConfig:
   enable-ipv6-ndp: "true"
 
+# Pod Security labels of the namespace that the chart creates for synced TLS
+# Secrets (tls.secretsNamespace.name, default cilium-secrets). No pods run in
+# this namespace, so it enforces restricted. Without labels, the cluster
+# default level applies. A change of these labels changes only the Namespace
+# object. It does not roll the agents.
+secretsNamespaceLabels:
+  pod-security.kubernetes.io/enforce: restricted
+  pod-security.kubernetes.io/audit: restricted
+  pod-security.kubernetes.io/warn: restricted
+
 # The Cilium CA (kube-system/cilium-ca) is provisioned out-of-band as a
 # 10-year cert (expires 2036-09): the chart's cronJob certgen always reuses
 # the existing secret (--ca-reuse-secret) and offers no CA-validity knob

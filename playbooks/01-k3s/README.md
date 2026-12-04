@@ -303,6 +303,7 @@ namespace pass:
 | Namespace variable | `enforce` | Reason |
 | --- | --- | --- |
 | `cilium.namespace` | `privileged` | hostNetwork, hostPath, host ports, a privileged init container, NET_ADMIN/SYS_ADMIN |
+| `cilium-secrets` | `restricted` | No pods run in this namespace. The Cilium chart creates it and sets the labels (`secretsNamespaceLabels` in `02-cilium/cilium-values.yaml`). |
 | `metallb.namespace` | `privileged` | L2 speaker: hostNetwork, NET_RAW |
 | `certmanager.namespace` | `restricted` | All pods pass `restricted`. |
 | `externaldns.namespace` | `restricted` | All pods pass `restricted`. |
