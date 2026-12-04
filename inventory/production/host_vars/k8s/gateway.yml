@@ -6,3 +6,19 @@ gateway:
     ipv4: "192.168.101.100/32"  # Specific IP outside MetalLB pool
     ipv6: "2001:db8:face::100/128"  # Manual assignment in face:0:: subnet
   domain: "example.com"
+  # Default-deny egress for the Gateway pods (Cilium). Both switches are off
+  # in this example. playbooks/07-gateway/README.md, section "Egress policy".
+  egress_policy:
+    controller: false
+    proxy: false
+    # Route backends in the cluster: the namespace and the container ports.
+    backends:
+      - namespace: "keycloak"
+        ports: [8080]
+    # Route backends outside the cluster (Backend objects with an FQDN).
+    external_backends:
+      - cidrs: ["192.0.2.50/32"]
+        ports: [8443]
+    # Public IPv4 address of the OIDC issuer host, if the router sends it
+    # back to the Gateway VIP.
+    issuer_cidrs: ["203.0.113.10/32"]

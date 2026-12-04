@@ -36,3 +36,44 @@ Name of the shared Gateway resource.
 {{- define "h3xinfra-gateway-pre.gatewayName" -}}
 {{- printf "%s-shared" (include "h3xinfra-gateway-pre.fullname" .) }}
 {{- end }}
+
+{{/*
+Egress rule: DNS to the cluster DNS pods.
+*/}}
+{{- define "h3xinfra-gateway-pre.egressDNS" -}}
+- toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s-app: kube-dns
+  toPorts:
+    - ports:
+        - {port: "53", protocol: UDP}
+        - {port: "53", protocol: TCP}
+{{- end }}
+
+{{/*
+Egress rules: the OIDC issuer host. It resolves to the Gateway addresses. On
+the IPv6 VIP, Cilium sends the connection to an Envoy pod, on the container
+port of the HTTPS listener (Envoy Gateway adds 10000 to port 443). The
+cidrs are the other addresses of the host, for example a public IPv4
+address that the router sends back to the VIP. Argument: a dict with
+namespace, gatewayName and cidrs.
+*/}}
+{{- define "h3xinfra-gateway-pre.egressIssuer" -}}
+- toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: {{ .namespace | quote }}
+        app.kubernetes.io/component: proxy
+        gateway.envoyproxy.io/owning-gateway-name: {{ .gatewayName | quote }}
+        gateway.envoyproxy.io/owning-gateway-namespace: {{ .namespace | quote }}
+  toPorts:
+    - ports:
+        - {port: "10443", protocol: TCP}
+{{- with .cidrs }}
+- toCIDR:
+    {{- toYaml . | nindent 4 }}
+  toPorts:
+    - ports:
+        - {port: "443", protocol: TCP}
+{{- end }}
+{{- end }}

@@ -1,4 +1,9 @@
-# Envoy Gateway restricted Pod Security
+# Envoy Gateway
+
+This document describes the restricted Pod Security and the
+[egress policy](#egress-policy) of the Gateway namespace.
+
+## Restricted Pod Security
 
 `standup.yml` defaults the Gateway namespace to `enforce: restricted`. It
 also sets `audit` and `warn` to `restricted`. A merge of this source does not
@@ -7,7 +12,7 @@ live admission checks and no rollout for this change. Follow the attended
 sequence below. Complete steps 1–3 before you change the label. Complete step 5
 before the replacements or the reconciliation of the updated layer.
 
-## Offline evidence and its limits
+### Offline evidence and its limits
 
 The reviewed Envoy Gateway pin is `1.10.0`, upstream commit
 `02e9f89d1c1dc16b723de48fa3289dfa413a6e01`. Its
@@ -27,7 +32,7 @@ proxies. Review the controller, the certgen hook Job and the generated proxy
 workloads separately. Include every normal, init and ephemeral container. A
 test that checks only EnvoyProxy objects does not check actual Pod templates.
 
-## Attended deployment gate
+### Attended deployment gate
 
 1. Verify the target kubeconfig/context, the actual namespace and the current
    PSA labels/version. The effective `gateway.pod_security_enforce` must be
@@ -109,3 +114,86 @@ review again for each Kubernetes/Envoy Gateway version update and each change
 to the generated workload overrides. An earlier success is not evidence for a
 new version. See
 [the cluster PSA guidance](../01-k3s/README.md#pod-security-admission).
+
+## Egress policy
+
+The chart `h3xinfra-gateway-pre` can add CiliumNetworkPolicies that block
+all egress of the Gateway pods, with the exceptions in the table. Each
+policy selects its pods for egress only. The ingress of the pods does not
+change.
+
+| Policy | Pods | Allowed egress |
+| --- | --- | --- |
+| `<prefix>-pre-controller-egress` | Envoy Gateway controller | DNS, the Kubernetes API (TCP 6443) and the OIDC issuer |
+| `<prefix>-pre-certgen-egress` | certgen Job (Helm hook) | DNS and the Kubernetes API |
+| `<prefix>-pre-proxy-egress` | Envoy proxies | DNS, the controller xDS port (TCP 18000), the OIDC issuer and the route backends |
+
+`<prefix>` is `gateway.release_name_prefix`.
+
+The controller gets the OIDC discovery document of each SecurityPolicy. The
+proxies get the tokens and the JWKS. If the issuer host has a route on this
+Gateway, its name resolves to the Gateway addresses:
+
+- For the IPv6 VIP, Cilium sends the connection directly to an Envoy pod on
+  TCP 10443. The policies allow this path.
+- For a public IPv4 address that the router sends back to the VIP, the
+  connection leaves the cluster. Put that address in `issuer_cidrs`.
+
+### Inventory keys
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `gateway.egress_policy.controller` | `false` | Adds the controller policy and the certgen policy. |
+| `gateway.egress_policy.proxy` | `false` | Adds the proxy policy. It needs `backends`. |
+| `gateway.egress_policy.backends` | `[]` | Route backends in the cluster. Each entry has `namespace` and `ports`. Use the container port (the `targetPort` of the Service), not the Service port. |
+| `gateway.egress_policy.external_backends` | `[]` | Route backends outside the cluster. Each entry has `cidrs` and `ports`. Use the addresses of the FQDN of each `Backend`. |
+| `gateway.egress_policy.issuer_cidrs` | `[]` | Addresses of the OIDC issuer host other than the Gateway VIP (TCP 443). |
+
+CAUTION: The proxies cannot reach a backend that is not in the inventory.
+Envoy then sends HTTP 503 for the route. Before you add an HTTPRoute or a
+`Backend`, add its backend to the inventory. Then run this playbook. When the
+address of an external backend or of the issuer host changes, change the
+inventory first.
+
+To find the backends, use these commands. For each Service, find its
+`targetPort`:
+
+```sh
+kubectl get httproute -A -o custom-columns='NS:.metadata.namespace,NAME:.spec.rules[*].backendRefs[*].name,PORT:.spec.rules[*].backendRefs[*].port'
+kubectl get backend.gateway.envoyproxy.io -A -o custom-columns='NS:.metadata.namespace,ENDPOINTS:.spec.endpoints'
+```
+
+### Rollout
+
+Each Cilium agent shows the flows of its own node only. Do the Hubble checks
+on each node that runs a Gateway pod.
+
+1. Record the current egress flows for some minutes:
+   `hubble observe --from-namespace <namespace> --traffic-direction egress`.
+   Compare the destinations with the inventory lists.
+2. Render the chart with the inventory values. Do a server-side dry run of
+   the policies with `kubectl apply --dry-run=server -f <file>`.
+3. Make sure that all SecurityPolicies have `Accepted=True`:
+   `kubectl get securitypolicy -A`.
+4. Set `controller: true`. Run this playbook. Wait 10 minutes. Make sure that
+   the SecurityPolicies stay `Accepted=True` and that the controller log has
+   no new errors. Look for `DROPPED` flows from the controller.
+5. Optional: put the proxy endpoints in the Cilium policy audit mode. On the
+   agent of each proxy node, run
+   `cilium-dbg endpoint config <endpoint-id> PolicyAuditMode=Enabled`.
+   Cilium then records the drops of the new policy as `AUDIT`, but does not
+   drop the packets.
+6. Set `proxy: true`. Run this playbook. Open each route and sign in through
+   OIDC. Look for `DROPPED` flows (or `AUDIT` flows in audit mode) from the
+   proxies for 15 minutes: `hubble observe --from-namespace <namespace>
+   --verdict DROPPED`.
+7. If you used the audit mode, fix the inventory for each `AUDIT` flow. Then
+   set `PolicyAuditMode=Disabled` on each endpoint. A new pod starts without
+   the audit mode.
+
+### Rollback
+
+Set the key to `false`. Then run this playbook. Helm removes the policy. For
+a fast rollback, delete the policy:
+`kubectl -n <namespace> delete ciliumnetworkpolicy <name>`. The next playbook
+run adds the policy again if the key is still `true`.
