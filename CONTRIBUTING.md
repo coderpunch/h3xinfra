@@ -170,7 +170,7 @@ why the rule exists.
 
 - Renovate opens a maximum of 5 pull requests at the same time and 2 in one
   hour.
-- Renovate waits 3 days after the publication of a new version
+- Renovate waits 1 day after the publication of a new version
   (`minimumReleaseAge`). Some sources give no timestamps. Their updates do
   not wait.
 - `platformAutomerge` is `false`. Renovate merges a pull request only when
