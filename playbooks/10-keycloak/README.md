@@ -15,7 +15,7 @@ the realm groups stay in sync with the inventory.
 ├── charts/
 │   ├── h3xinfra-keycloak-pre/        # Bootstrap Secrets, CNPG Cluster, HTTPRoute/SecurityPolicy
 │   └── h3xinfra-keycloak-main/       # Keycloak CR, chart-owned PDB, optional Cilium policies
-├── terraform/                      # Realm, clients, groups and MFA; backend.tf points to NAS state
+├── terraform/                      # Realm, clients, groups, MFA and events; backend.tf points to NAS state
 ├── tasks/cnpg-operator.yml          # Shared CNPG install and guarded ownership handoff
 ├── cnpg-values.yaml                # Pinned operator resource budgets
 └── tests/                          # Mocked contracts and rendered image/HA checks
@@ -440,11 +440,12 @@ the private repository read these lines:
 - `error="user_temporarily_disabled"`: a sign-in or reset attempt on a user
   that the brute-force detection locked.
 
-Keycloak gives all events to the listener also when the database stores no
-events. Thus, `events_enabled` is `false`. Keycloak logs success events at
-`DEBUG`. Thus, the log does not show the lockout event
-(`USER_DISABLED_BY_TEMPORARY_LOCKOUT`). Only the next attempt on the locked
-user shows the lockout.
+Keycloak gives all events to the listener. The event store of the database
+(`events_enabled`, `enabled_event_types`) does not change the log lines.
+Keycloak logs success events at `DEBUG`. Thus, the log does not show the
+lockout event (`USER_DISABLED_BY_TEMPORARY_LOCKOUT`). Only the next attempt on
+the locked user shows the lockout. The database stores the lockout event (see
+"Event records").
 
 CAUTION: Keep `jboss-logging` in `events_listeners`. Without it, the Loki
 alerts get no lines. Do not set `spi-events-listener--jboss-logging--*`,
@@ -494,23 +495,65 @@ change the reset flow of the master realm.
 
 `reset_credentials.tftest.hcl` checks the steps of the flow with a mocked
 provider. `test_reset_credentials.py` checks the binding in `mfa.tf`.
-`realm_events.tftest.hcl` checks the events configuration with a mocked
-provider.
 
 ### Master realm
 
-Terraform manages only the MFA browser flow of the built-in `master` realm
-(`mfa.tf`). It does not manage the other realm settings. Thus, it does not
-turn on brute-force detection there. Turn it on one time in the admin console:
-*master* realm → *Realm settings* → *Security defenses* → *Brute force
-detection*. Do not import the realm into Terraform. If you import it,
-Terraform manages every master realm setting.
+Terraform manages only the MFA browser flow (`mfa.tf`) and the event settings
+(`events.tf`) of the built-in `master` realm. It does not manage the other
+realm settings. Thus, it does not turn on brute-force detection there. Turn it
+on one time in the admin console: *master* realm → *Realm settings* →
+*Security defenses* → *Brute force detection*. Do not import the realm into
+Terraform. If you import it, Terraform manages every master realm setting.
 
 A lockout of the admin user also stops the Terraform sign-in (password grant
 on `admin-cli`). The admin route rule keeps the master realm behind
 `keycloak.ingress.trusted_setup_ips`. Thus, only allowed sources can cause a
 lockout. The password grant cannot send a second factor. Thus, do not require
 OTP for the admin user that Terraform uses.
+
+### Event records
+
+Terraform turns on the event store of the application realm and of the
+`master` realm (`terraform/events.tf`). Keycloak writes the events to its
+database. To see them, open the admin console. Select the realm. Then open
+*Events*. The *User events* tab shows the stored event types. The *Admin
+events* tab shows the changes that administrators and Terraform make.
+
+The database stores only these event types (`stored_event_types`):
+
+- Sign-in and sign-out: `LOGIN`, `LOGIN_ERROR`, `LOGOUT` and `IMPERSONATE`.
+- Credential changes: `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL` and
+  `UPDATE_EMAIL`.
+- Password reset and actions e-mails: `SEND_RESET_PASSWORD`,
+  `RESET_PASSWORD` and `EXECUTE_ACTIONS`.
+- Brute-force lockouts: `USER_DISABLED_BY_TEMPORARY_LOCKOUT` and
+  `USER_DISABLED_BY_PERMANENT_LOCKOUT`.
+- Dynamic client registration: `CLIENT_REGISTER`, `CLIENT_UPDATE` and
+  `CLIENT_DELETE`.
+
+The token events, for example `CODE_TO_TOKEN` and `REFRESH_TOKEN`, are not in
+the list. There are many of them, and they do not show a new sign-in. Each
+Terraform run signs in to the `master` realm. Thus, each run adds a `LOGIN`
+event with the client `admin-cli`.
+
+Keycloak deletes a stored event after 90 days (`events_expiration`). This
+value does not apply to admin events. The provider has no argument for the
+expiration of admin events. Thus, Keycloak keeps them until an administrator
+deletes them. Keycloak records an admin event only for a change, not for a
+read. Thus, there are few admin events.
+
+The admin events do not include the representation
+(`admin_events_details_enabled = false`). The representation is the JSON body
+of the change. It can contain secret values, for example a client secret or a
+new password.
+
+The event store does not change the log. The `jboss-logging` listener writes
+error events at `WARN`. It writes success events and admin events at `DEBUG`.
+Thus, Loki gets no lines for a successful sign-in or an admin change. Read
+these records in the admin console or through the admin API.
+
+`realm_events.tftest.hcl` checks the event settings of the two realms with a
+mocked provider.
 
 ### Proxy headers
 
