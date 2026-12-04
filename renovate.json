@@ -14,7 +14,7 @@
   ],
   "commitMessagePrefix": "chore(deps):",
   "rangeStrategy": "bump",
-  "minimumReleaseAge": "3 days",
+  "minimumReleaseAge": "1 day",
   "platformAutomerge": false,
   "ignorePaths": [
     "**/node_modules/**",
@@ -121,7 +121,7 @@
       "minimumReleaseAge": null
     },
     {
-      "description": "Docker Hub serves tag timestamps to anonymous clients only for the first 1000 tags. library/redis (1200+) is bigger, so Renovate falls back to the registry tag list, which has no timestamps, and under the default timestamp-required its digest updates (rebuilds of the same tag) waited forever. Apply the 3-day age only when a timestamp exists (renovatebot/renovate#46925)",
+      "description": "Docker Hub serves tag timestamps to anonymous clients only for the first 1000 tags. library/redis (1200+) is bigger, so Renovate falls back to the registry tag list, which has no timestamps, and under the default timestamp-required its digest updates (rebuilds of the same tag) waited forever. Apply the 1-day age only when a timestamp exists (renovatebot/renovate#46925)",
       "matchDatasources": ["docker"],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
