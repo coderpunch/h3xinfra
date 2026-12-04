@@ -84,6 +84,12 @@ UI. Before you set the list, set `groups_claim: true` on the Keycloak client
 (`10-keycloak`). Without the claim, the gate denies all users. An empty list
 keeps the earlier policy.
 
+The UI makes no Kubernetes API calls. The upstream chart has no value for the
+token mount of the UI pods. Thus, after the Helm release, `standup.yml` sets
+`automountServiceAccountToken: false` in the pod template of the
+`longhorn-ui` Deployment. The chart does not set this field, so a Helm
+upgrade keeps it.
+
 ## Attended Failure Recovery
 
 `nodeDownPodDeletionPolicy: do-nothing` disables the automatic force deletion of

@@ -1,4 +1,4 @@
-"""Render Keycloak's image pin and PostgreSQL availability contracts."""
+"""Render Keycloak's image pin, token mount and PostgreSQL availability contracts."""
 
 import copy
 import os
@@ -80,6 +80,13 @@ class KeycloakChartsTests(unittest.TestCase):
                  for play in plays for task in play.get("tasks", [])
                  if task.get("kubernetes.core.k8s_info", {}).get("kind") == "Keycloak"]
         self.assertEqual(waits, [keycloak["apiVersion"]])
+
+    def test_keycloak_pods_get_no_service_account_token(self):
+        result = render("main", VALUES["main"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        keycloak = next(doc for doc in yaml.safe_load_all(result.stdout)
+                        if doc and doc.get("kind") == "Keycloak")
+        self.assertIs(keycloak["spec"]["automountServiceAccountToken"], False)
 
     def test_image_tags_must_be_supplied(self):
         for chart, prefix, kind, field in [

@@ -9,7 +9,8 @@ image:
 
 # Replica count for the Keycloak StatefulSet the operator renders.
 # 2+ enables Infinispan distributed cache for session replication
-# across nodes (the operator wires JGroups KUBE_PING automatically).
+# across nodes. The replicas find each other through the database
+# (the jdbc-ping stack of JGroups).
 instances: 2
 
 # Public hostname Keycloak advertises (must match the HTTPRoute hostname
