@@ -196,6 +196,12 @@
             # the inventory key to false to roll back.
             clientTrafficPolicy:
               enabled: "{{ gateway.client_traffic_policy.enabled | default(true) }}"
+            # Adds Strict-Transport-Security on the HTTPS listeners. Set the
+            # inventory key to false to roll back. Browsers keep a received
+            # value until max-age ends: to clear it, send "max-age=0" first.
+            hsts:
+              enabled: "{{ gateway.hsts.enabled | default(true) }}"
+              value: "{{ gateway.hsts.value | default('max-age=31536000') }}"
         state: present
         wait: true
         timeout: "300s"
@@ -231,3 +237,20 @@
              | selectattr('type', 'equalto', 'Accepted')
              | map(attribute='status') | unique | list) == ['True']
       when: gateway.client_traffic_policy.enabled | default(true) | bool
+
+    - name: Wait for the HTTPS ClientTrafficPolicy to be accepted
+      kubernetes.core.k8s_info:
+        api_version: gateway.envoyproxy.io/v1alpha1
+        kind: ClientTrafficPolicy
+        namespace: "{{ gateway.namespace }}"
+        name: "{{ gateway.release_name_prefix }}-pre-shared-https"
+      register: gw_https_ctp_status
+      retries: 30
+      delay: 10
+      until: >-
+        gw_https_ctp_status.resources | length > 0
+        and (gw_https_ctp_status.resources[0].status.ancestors | default([])
+             | map(attribute='conditions', default=[]) | flatten
+             | selectattr('type', 'equalto', 'Accepted')
+             | map(attribute='status') | unique | list) == ['True']
+      when: gateway.hsts.enabled | default(true) | bool
