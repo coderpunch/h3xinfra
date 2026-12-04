@@ -202,6 +202,15 @@
             hsts:
               enabled: "{{ gateway.hsts.enabled | default(true) }}"
               value: "{{ gateway.hsts.value | default('max-age=31536000') }}"
+          # Default-deny egress for the controller, the certgen Job and the
+          # Envoy proxies. Both switches are off by default. README.md,
+          # section "Egress policy".
+          egressPolicy:
+            controller: "{{ gateway.egress_policy.controller | default(false) }}"
+            proxy: "{{ gateway.egress_policy.proxy | default(false) }}"
+            backends: "{{ gateway.egress_policy.backends | default([]) }}"
+            externalBackends: "{{ gateway.egress_policy.external_backends | default([]) }}"
+            issuerCIDRs: "{{ gateway.egress_policy.issuer_cidrs | default([]) }}"
         state: present
         wait: true
         timeout: "300s"

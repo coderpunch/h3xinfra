@@ -17,6 +17,27 @@ ipPool:
       ipv6: ""
   autoAssign: false
 
+# Default-deny egress for the pods of the Gateway namespace (Cilium). Off by
+# default. README.md of the 07-gateway playbook, section "Egress policy".
+egressPolicy:
+  # The controller (DNS, the Kubernetes API and the OIDC issuer) and the
+  # certgen Job (DNS and the Kubernetes API).
+  controller: false
+  # The Envoy proxies: DNS, the controller (xDS), the OIDC issuer and the
+  # route backends below.
+  proxy: false
+  # Port of the Kubernetes API on the server nodes (after the Service
+  # translation).
+  apiServerPort: 6443
+  # Route backends in the cluster: [{namespace: <ns>, ports: [<container port>]}].
+  # Required when proxy is true.
+  backends: []
+  # Route backends outside the cluster: [{cidrs: [<cidr>], ports: [<port>]}].
+  externalBackends: []
+  # Addresses of the OIDC issuer host other than the Gateway VIP, for example
+  # a public IPv4 address that the router sends back to the VIP (TCP 443).
+  issuerCIDRs: []
+
 # GatewayClass + Gateway configuration.
 gateway:
   # Name of the GatewayClass that points at the Envoy Gateway controller.

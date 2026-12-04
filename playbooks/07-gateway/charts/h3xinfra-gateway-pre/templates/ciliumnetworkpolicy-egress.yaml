@@ -1,0 +1,121 @@
+{{- /*
+Default-deny egress for the pods of the Gateway namespace. Each policy
+selects its pods for egress only. Ingress does not change. README.md,
+section "Egress policy", gives the rollout steps and the rollback.
+*/ -}}
+{{- $egress := .Values.egressPolicy }}
+{{- $gatewayName := include "h3xinfra-gateway-pre.gatewayName" . }}
+{{- $issuer := dict "namespace" .Release.Namespace "gatewayName" $gatewayName "cidrs" $egress.issuerCIDRs }}
+{{- if $egress.controller }}
+---
+# Envoy Gateway controller: the Kubernetes API and the OIDC discovery of the
+# SecurityPolicies. The controller gets the issuer configuration itself.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-gateway-pre.fullname" . }}-controller-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-gateway-pre.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      control-plane: envoy-gateway
+  enableDefaultDeny:
+    ingress: false
+    egress: true
+  egress:
+    {{- include "h3xinfra-gateway-pre.egressDNS" . | nindent 4 }}
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: {{ $egress.apiServerPort | quote }}
+              protocol: TCP
+    {{- include "h3xinfra-gateway-pre.egressIssuer" $issuer | nindent 4 }}
+---
+# certgen Job of the controller chart (a Helm hook before each install and
+# upgrade). It writes the controller certificates through the Kubernetes API.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-gateway-pre.fullname" . }}-certgen-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-gateway-pre.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app: certgen
+  enableDefaultDeny:
+    ingress: false
+    egress: true
+  egress:
+    {{- include "h3xinfra-gateway-pre.egressDNS" . | nindent 4 }}
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: {{ $egress.apiServerPort | quote }}
+              protocol: TCP
+{{- end }}
+{{- if $egress.proxy }}
+{{- if not $egress.backends }}
+{{- fail "egressPolicy.backends must not be empty when egressPolicy.proxy is true" }}
+{{- end }}
+---
+# Envoy proxies: the controller (xDS), the OIDC issuer (token exchange and
+# JWKS) and the route backends. A route backend that is not in
+# egressPolicy.backends or egressPolicy.externalBackends gets no connection,
+# and Envoy sends HTTP 503.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-gateway-pre.fullname" . }}-proxy-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-gateway-pre.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/component: proxy
+      gateway.envoyproxy.io/owning-gateway-name: {{ $gatewayName | quote }}
+      gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace | quote }}
+  enableDefaultDeny:
+    ingress: false
+    egress: true
+  egress:
+    {{- include "h3xinfra-gateway-pre.egressDNS" . | nindent 4 }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace | quote }}
+            control-plane: envoy-gateway
+      toPorts:
+        - ports:
+            - {port: "18000", protocol: TCP}
+    {{- include "h3xinfra-gateway-pre.egressIssuer" $issuer | nindent 4 }}
+    # Route backends in the cluster: the namespace and the container ports
+    # (the targetPort of the Service, not the Service port).
+    {{- range $egress.backends }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ required "egressPolicy.backends: each entry needs namespace" .namespace | quote }}
+      toPorts:
+        - ports:
+            {{- range required "egressPolicy.backends: each entry needs ports" .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+    # Route backends outside the cluster (Backend objects with an FQDN).
+    {{- range $egress.externalBackends }}
+    - toCIDR:
+        {{- toYaml (required "egressPolicy.externalBackends: each entry needs cidrs" .cidrs) | nindent 8 }}
+      toPorts:
+        - ports:
+            {{- range required "egressPolicy.externalBackends: each entry needs ports" .ports }}
+            - port: {{ . | quote }}
+              protocol: TCP
+            {{- end }}
+    {{- end }}
+{{- end }}
