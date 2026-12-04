@@ -174,9 +174,11 @@ ssh ansible@<node-ip-or-hostname>   # e.g. ssh ansible@node01.example.com
 ```
 
 `00-prep` allows only key-based SSH logins through
-`/etc/ssh/sshd_config.d/10-h3xinfra.conf`. Before the first run on a node,
-check that key login works for each account that you use. Also keep console
-access.
+`/etc/ssh/sshd_config.d/10-h3xinfra.conf`. Only `ansible_user` and the
+accounts in `ssh_allow_users` (`group_vars/k3s_cluster/main.yml`) can sign
+in. Root cannot sign in with SSH. TCP, agent, X11 and Unix socket forwarding
+are off. Before the first run on a node, check that key login works for each
+account that you use. Also keep console access.
 
 ### Logs
 

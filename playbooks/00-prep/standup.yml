@@ -44,11 +44,23 @@
         state: stopped
         enabled: false
 
-    # Key-only SSH. sshd keeps the first value it reads for a keyword, and
-    # sshd_config includes sshd_config.d/*.conf in name order before its own
-    # settings, so this file wins over an installer's 50-cloud-init.conf
-    # with "PasswordAuthentication yes". Check that key login works for every
+    # Key-only SSH for a short list of accounts, without forwarding. sshd
+    # keeps the first value it reads for a keyword. sshd_config includes
+    # sshd_config.d/*.conf in name order before its own settings. Thus this
+    # file wins over an installer's 50-cloud-init.conf with
+    # "PasswordAuthentication yes". Check that key login works for every
     # account you use before you run this; keep console access as fallback.
+    # - AllowUsers: ansible_user and the accounts in ssh_allow_users
+    #   (group_vars/k3s_cluster). Other accounts and root cannot sign in with
+    #   SSH. If the inventory does not set ssh_allow_users, the play stops
+    #   here.
+    # - Ansible does not use forwarding. Thus TCP, agent, X11 and Unix socket
+    #   forwarding are off.
+    # - MaxAuthTries 3: each key that a client offers counts as one try. A
+    #   client with more keys in its agent must select one key, for example
+    #   with "IdentitiesOnly yes".
+    # - ClientAliveInterval 300 and ClientAliveCountMax 3 close a session
+    #   after its client stops to reply for 15 minutes.
     # validate checks the syntax of this file. The reload below runs the
     # ExecReload of ssh.service, which tests the whole configuration with
     # 'sshd -t' before it signals sshd.
@@ -59,9 +71,19 @@
         group: root
         mode: '0644'
         content: |
-          # Managed by h3xinfra 00-prep. Key-based login only.
+          # Managed by h3xinfra 00-prep. Key-based login only, no forwarding.
           PasswordAuthentication no
           KbdInteractiveAuthentication no
+          PermitRootLogin no
+          AllowUsers {{ ([ansible_user] + ssh_allow_users) | unique | join(' ') }}
+          MaxAuthTries 3
+          LoginGraceTime 30
+          ClientAliveInterval 300
+          ClientAliveCountMax 3
+          X11Forwarding no
+          AllowTcpForwarding no
+          AllowAgentForwarding no
+          AllowStreamLocalForwarding no
         validate: /usr/sbin/sshd -t -f %s
       register: sshd_dropin
 
@@ -88,6 +110,18 @@
       loop:
         - rpcbind.socket
         - rpcbind.service
+
+    # The nodes use Ethernet. wpa_supplicant.service is the D-Bus Wi-Fi
+    # service for NetworkManager, which the nodes do not use. A mask stops
+    # both the start at boot and a start from a D-Bus request. A netplan
+    # "wifis" section does not use this service: netplan starts its own
+    # netplan-wpa-<interface>.service. To undo: systemctl unmask
+    # wpa_supplicant.service, then start it.
+    - name: Disable the Wi-Fi supplicant
+      ansible.builtin.systemd_service:
+        name: wpa_supplicant.service
+        state: stopped
+        masked: true
 
     - name: Enable AppArmor
       service:
@@ -323,6 +357,50 @@
         - { name: net.core.netdev_max_backlog, value: "16384" }
         - { name: net.core.rmem_max, value: "16777216" }
         - { name: net.core.wmem_max, value: "16777216" }
+        # Kernel hardening (defense in depth).
+        # kernel.sysrq 176 is the Ubuntu default, set here on purpose: a
+        # keyboard or serial console can only sync (16), remount read-only
+        # (32) and reboot (128). /proc/sysrq-trigger is for root only and
+        # ignores this value.
+        - { name: kernel.sysrq, value: "176" }
+        # Only processes with CAP_BPF or CAP_SYS_ADMIN can load eBPF
+        # programs. Cilium also sets this value when it starts; this line sets
+        # it from boot. The kernel does not let you change 1 until the next
+        # reboot.
+        - { name: kernel.unprivileged_bpf_disabled, value: "1" }
+        # 1: the kernel blinds the constants in the JIT images of
+        # unprivileged processes. Examples are their classic BPF socket and
+        # seccomp filters. Do not use 2. With 2, the kernel also blinds the
+        # eBPF programs of Cilium. A blinded program is larger, and a jump in
+        # it can go out of range. The JIT then fails, and with
+        # CONFIG_BPF_JIT_ALWAYS_ON the program does not load. Any value other
+        # than 0 removes the BPF programs from /proc/kallsyms
+        # (net.core.bpf_jit_kallsyms), so kernel stack traces show their
+        # addresses, not their names.
+        - { name: net.core.bpf_jit_harden, value: "1" }
+
+    # kernel.kexec_load_disabled=1 blocks a load of a new kernel through
+    # kexec. kdump-tools.service loads its crash kernel through kexec after
+    # systemd-sysctl applies /etc/sysctl.conf at boot, so the value would stop
+    # kdump. Thus set it only where kdump-tools.service is not enabled. Where
+    # kdump-tools.service is enabled, remove it. The crash capture playbook
+    # of this layer enables kdump-tools.service (CRASH-CAPTURE.md).
+    # The kernel does not let you change 1 back to 0. After a removal, the
+    # node keeps 1 until the next reboot.
+    - name: Check if kdump runs at boot
+      ansible.builtin.command: systemctl is-enabled kdump-tools.service  # noqa: command-instead-of-module
+      register: kdump_boot
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Block kexec where kdump does not use it
+      ansible.posix.sysctl:
+        name: kernel.kexec_load_disabled
+        value: "1"
+        state: "{{ 'absent' if kdump_boot.rc == 0 else 'present' }}"
+        sysctl_set: true
+        reload: true
 
     # DNSSEC is left disabled here. Strict client-side validation (DNSSEC=yes)
     # stalls 5-10s on deeply-delegated, short-TTL CDN zones (e.g. Akamai-backed

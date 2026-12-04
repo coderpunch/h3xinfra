@@ -197,6 +197,16 @@
       - crash_capture_initrd.stat.isreg | default(false)
       - crash_capture_initrd.stat.size | default(0) > 0
 
+# standup.yml sets kernel.kexec_load_disabled=1 where kdump-tools.service is
+# not enabled. With that line in /etc/sysctl.conf, kdump cannot load its crash
+# kernel at boot. Remove the line only; the kernel keeps the current value
+# until the next reboot.
+- name: Let kdump load its crash kernel at the next boot
+  ansible.posix.sysctl:
+    name: kernel.kexec_load_disabled
+    state: absent
+    reload: false
+
 - name: Enable kdump for the next boot without loading a crash kernel now
   ansible.builtin.systemd_service:
     name: kdump-tools.service
