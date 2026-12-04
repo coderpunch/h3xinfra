@@ -124,6 +124,24 @@ class ArgoCDTests(unittest.TestCase):
         self.assertIn("g, argocd-admins, role:admin", rbac["policy.csv"])
         self.assertTrue(self.helm_task["no_log"])
 
+    def test_no_cluster_wide_permission_beyond_the_argo_cd_objects(self):
+        # The chart default gives the controller all verbs on all resources,
+        # and the server get, patch and delete on all resources.
+        roles = {doc["metadata"]["name"]: doc for doc in self.docs if doc["kind"] == "ClusterRole"}
+        self.assertEqual(set(roles), {"h3xinfra-argocd-main-application-controller", "h3xinfra-argocd-main-server"})
+        self.assertEqual(roles["h3xinfra-argocd-main-application-controller"]["rules"], [])
+        self.assertEqual(roles["h3xinfra-argocd-main-server"]["rules"], [{
+            "apiGroups": ["argoproj.io"], "resources": ["applications", "applicationsets"],
+            "verbs": ["get", "list", "update", "watch"]}])
+        bindings = {doc["metadata"]["name"]: doc["subjects"] for doc in self.docs if doc["kind"] == "ClusterRoleBinding"}
+        self.assertEqual(bindings, {
+            "h3xinfra-argocd-main-application-controller": [
+                {"kind": "ServiceAccount", "name": "argocd-application-controller", "namespace": "argocd"}],
+            "h3xinfra-argocd-main-server": [{"kind": "ServiceAccount", "name": "argocd-server", "namespace": "argocd"}],
+        })
+        # The controller skips the kinds that it cannot list.
+        self.assertEqual(self.resource("ConfigMap", "argocd-cm")["data"]["resource.respectRBAC"], "normal")
+
     def test_only_gateway_can_reach_server(self):
         default_deny = self.resource("NetworkPolicy", "h3xinfra-argocd-main-default-deny")
         self.assertEqual(default_deny["spec"], {"podSelector": {}, "policyTypes": ["Ingress"]})

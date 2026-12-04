@@ -122,6 +122,79 @@ verification stays enabled.
 
 Do not use `--insecure` or `--plaintext` as a replacement.
 
+## Permissions
+
+The chart default gives the application controller all verbs on all
+resources of the cluster. It gives the API server `get`, `patch` and `delete`
+on all resources, and this includes all Secrets. This layer removes these
+cluster-wide permissions:
+
+- The controller has no cluster-wide permission (`controller.clusterRoleRules`).
+- Cluster-wide, the API server can only read and update Applications and
+  ApplicationSets (`server.clusterRoleRules`).
+- `argocd-cm` sets `resource.respectRBAC: normal`. The controller does not
+  watch a kind that it cannot list. Without this setting, one forbidden list
+  stops the cache sync of the cluster.
+
+The Roles of the chart in the Argo CD namespace do not change. They give
+access to the Argo CD objects and to the Secrets and ConfigMaps of that
+namespace.
+
+Thus, Argo CD cannot deploy an application before you give it access to the
+destination namespaces. For each destination namespace, do these steps:
+
+1. Bind a Role to the ServiceAccount `argocd-application-controller` with a
+   RoleBinding in the namespace. Give `get`, `list` and `watch` on each kind
+   that the AppProjects allow. Also give them on the child kinds that the UI
+   shows, for example ReplicaSet and Pod. Give `create`, `update`, `patch`
+   and `delete` only on the kinds that Git deploys.
+2. Give the same read kinds in each namespace. If a list fails in one
+   namespace, the controller removes that kind from its cache for all
+   namespaces.
+3. Bind a Role to the ServiceAccount `argocd-server` for the UI. Give `get`
+   on the same kinds and on `pods/log`, and `create` and `list` on events.
+   Give `delete` and `patch` only for the UI actions that you use.
+4. Add the namespace to the cluster Secret of `https://kubernetes.default.svc`
+   (example below). The controller then lists and watches only in these
+   namespaces. Without this Secret, the controller lists each kind in all
+   namespaces, and each list fails.
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-cluster-in-cluster
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  namespaces: app-a,app-b
+  clusterResources: "false"
+  config: '{"tlsClientConfig":{"insecure":false}}'
+```
+
+The Secret has no credential. For this server address without a token,
+Argo CD uses the token of its own ServiceAccount.
+
+Do the changes in this order:
+
+- To add a namespace, first create its RoleBindings. Then add the namespace
+  to the cluster Secret.
+- To remove a namespace, first remove it from the cluster Secret. Then
+  remove its RoleBindings.
+- To change an installation that has the chart default permissions, first
+  create the RoleBindings and the cluster Secret. Then deploy this layer.
+
+To make sure that the permissions are correct, do these checks after a change:
+
+1. Make sure that each Application is `Synced` and `Healthy`.
+2. Make sure that the controller log has no `forbidden` error for a
+   destination namespace.
+3. Make sure that the resource tree in the UI shows the pods, and that the
+   pod logs open.
+
 ## Networking and storage
 
 The HTTPRoute attaches only to the selected HTTPS listener. The shared Gateway
@@ -150,7 +223,7 @@ This installation has a single replica with limits for CPU, memory and temporary
 storage. The limits include init containers and the Redis credential hook.
 
 The application controller has a memory limit of 2 GiB. It lists all watched
-kinds of the cluster at start and every 10 minutes. Each sync operation also
+kinds at start and every 10 minutes. Each sync operation also
 loads the OpenAPI schema of the cluster. A sync of many Applications at the
 same time can thus use more than 1 GiB for some seconds. `GOMEMLIMIT` is
 `1800MiB`. Thus, the Go runtime starts garbage collection before the
