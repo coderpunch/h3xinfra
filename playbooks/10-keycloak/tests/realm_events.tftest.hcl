@@ -65,6 +65,16 @@ run "realms_log_events_and_store_security_events" {
     error_message = "Both realms must store the sign-in, credential and lockout events."
   }
 
+  # A client without an account can cause many failed sign-ins. The log has
+  # these events at WARN.
+  assert {
+    condition = (
+      !contains(keycloak_realm_events.main.enabled_event_types, "LOGIN_ERROR") &&
+      !contains(keycloak_realm_events.master.enabled_event_types, "LOGIN_ERROR")
+    )
+    error_message = "The database must not store failed sign-ins (LOGIN_ERROR)."
+  }
+
   assert {
     condition = alltrue([
       for type in ["CODE_TO_TOKEN", "REFRESH_TOKEN"] :

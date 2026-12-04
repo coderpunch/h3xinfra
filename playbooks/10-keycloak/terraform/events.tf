@@ -11,11 +11,12 @@
 locals {
   # Event types that the database stores. Use the names of the Keycloak
   # EventType enum. Keycloak ignores an unknown name and stores no event of
-  # that type.
+  # that type. The two realms use this list and one database.
   stored_event_types = [
-    # Sign-in and sign-out.
+    # Sign-in and sign-out. LOGIN_ERROR is not in the list. A client without
+    # an account can cause many failed sign-ins, and each stored event stays
+    # in the database for 90 days. The log has each failed sign-in at WARN.
     "LOGIN",
-    "LOGIN_ERROR",
     "LOGOUT",
     "IMPERSONATE",
     # Changes to passwords, OTP devices and other credentials. Keycloak 26

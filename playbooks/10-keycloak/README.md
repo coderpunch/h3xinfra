@@ -521,7 +521,7 @@ events* tab shows the changes that administrators and Terraform make.
 
 The database stores only these event types (`stored_event_types`):
 
-- Sign-in and sign-out: `LOGIN`, `LOGIN_ERROR`, `LOGOUT` and `IMPERSONATE`.
+- Sign-in and sign-out: `LOGIN`, `LOGOUT` and `IMPERSONATE`.
 - Credential changes: `UPDATE_CREDENTIAL`, `REMOVE_CREDENTIAL` and
   `UPDATE_EMAIL`.
 - Password reset and actions e-mails: `SEND_RESET_PASSWORD`,
@@ -530,6 +530,13 @@ The database stores only these event types (`stored_event_types`):
   `USER_DISABLED_BY_PERMANENT_LOCKOUT`.
 - Dynamic client registration: `CLIENT_REGISTER`, `CLIENT_UPDATE` and
   `CLIENT_DELETE`.
+
+The database does not store failed sign-ins (`LOGIN_ERROR`). A client without
+an account can cause a failed sign-in, also with an unknown username. Each
+stored event stays in the database for 90 days. Thus, many requests can fill
+the database volume. The `jboss-logging` listener writes each failed sign-in
+to the log at `WARN`. Loki keeps these lines. The two realms use one database.
+Thus, the `master` realm also does not store failed sign-ins.
 
 The token events, for example `CODE_TO_TOKEN` and `REFRESH_TOKEN`, are not in
 the list. There are many of them, and they do not show a new sign-in. Each
