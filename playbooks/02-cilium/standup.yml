@@ -116,6 +116,13 @@
       # Host policies apply only to labeled nodes (below).
       - value: "hostFirewall.enabled={{ host_fw_enabled | bool | lower }}"
         value_type: raw
+      # The default tags of the chart trail the Hubble UI releases. The
+      # images come from image_versions, because cilium-values.yaml cannot
+      # read a variable.
+      - value: "hubble.ui.frontend.image.override=quay.io/cilium/hubble-ui:{{ image_versions.hubble_ui }}"
+        value_type: string
+      - value: "hubble.ui.backend.image.override=quay.io/cilium/hubble-ui-backend:{{ image_versions.hubble_ui_backend }}"
+        value_type: string
 
       state: present
       wait: true

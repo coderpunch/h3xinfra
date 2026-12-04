@@ -83,3 +83,11 @@ image_versions:
   # renovate.json rule keeps the updates on 8.6, the chart's Redis line.
   # renovate: datasource=docker depName=ecr-public.aws.com/docker/library/redis
   argocd_redis: "8.6.8-alpine@sha256:91c71f9ea78fa3fe268ff832a985c48e592244f707993773f8b3e1b244ac1137"
+  # Hubble UI (02-cilium), pinned by index digest. The default tags of the
+  # Cilium chart trail the Hubble UI releases, so the tags are pinned here.
+  # The names are the chart's repositories. A test in 02-cilium fails when
+  # the chart has a newer tag than these pins.
+  # renovate: datasource=docker depName=quay.io/cilium/hubble-ui
+  hubble_ui: "v0.13.7@sha256:1773bca237e3fc3d922b50f6d0e40ef17f8eca3fe5cd1abc6620eef88a640346"
+  # renovate: datasource=docker depName=quay.io/cilium/hubble-ui-backend
+  hubble_ui_backend: "v0.13.7@sha256:e47a10fb74ee01ac6230895dafb2f180558fbfc4ff3cc0409e767ee995525b0f"
