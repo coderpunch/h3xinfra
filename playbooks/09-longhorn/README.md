@@ -53,6 +53,16 @@ Deploy this chart revision before you remove a retired
 `recurring_jobs.enabled` value from an inventory. Older revisions require that
 flag to keep the jobs.
 
+## iSCSI Port
+
+The upstream `instance-manager` NetworkPolicy admits TCP 3260 (iSCSI) from all
+sources, and the iSCSI targets do not authenticate an initiator. Only the
+initiator on the same node needs the port. Post chart 0.6.0 adds the
+CiliumNetworkPolicy `<release>-iscsi-deny`. It denies TCP 3260 to the
+instance-manager pods from all pods and from outside the cluster. The node
+identities stay allowed. The policy does not switch the pods to default deny.
+Set `iscsiDenyPolicy.enabled: false` to remove it.
+
 ## UI Access
 
 The post chart publishes the UI through the shared Gateway. Its SecurityPolicy

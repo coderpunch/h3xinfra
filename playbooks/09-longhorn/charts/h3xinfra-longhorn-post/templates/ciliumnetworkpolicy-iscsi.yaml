@@ -1,0 +1,40 @@
+{{- if .Values.iscsiDenyPolicy.enabled }}
+---
+# The upstream `instance-manager` NetworkPolicy admits TCP 3260 (iSCSI) from
+# all sources. The iSCSI targets do not authenticate an initiator. Only the
+# initiator on the same node needs the port, and it has a node identity.
+# This rule denies TCP 3260 from all pods and from outside the cluster. A deny
+# rule overrides the upstream allow rule. The node identities (host and
+# remote-node) stay allowed. enableDefaultDeny is off, so the policy changes
+# no other traffic.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-longhorn-post.fullname" . }}-iscsi-deny
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-longhorn-post.labels" . | nindent 4 }}
+spec:
+  description: "Deny iSCSI (TCP 3260) to the instance-manager pods from all pods and from world."
+  endpointSelector:
+    matchLabels:
+      longhorn.io/component: instance-manager
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  ingressDeny:
+    - fromEndpoints:
+        - matchExpressions:
+            - key: k8s:io.kubernetes.pod.namespace
+              operator: Exists
+      toPorts:
+        - ports:
+            - port: "3260"
+              protocol: TCP
+    - fromEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "3260"
+              protocol: TCP
+{{- end }}

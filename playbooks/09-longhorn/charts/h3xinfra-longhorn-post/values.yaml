@@ -69,3 +69,9 @@ metricsNetworkPolicy:
   prometheusNamespace: monitoring
   prometheusPodLabels:
     app.kubernetes.io/name: prometheus
+
+# Cilium deny rule for iSCSI (TCP 3260) to the instance-manager pods. Only the
+# initiator of the local node needs the port. See
+# templates/ciliumnetworkpolicy-iscsi.yaml.
+iscsiDenyPolicy:
+  enabled: true
