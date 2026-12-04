@@ -1,5 +1,5 @@
-"""Check chart-driven agent restarts, per-DaemonSet rollout limits, the socket LB scope
-and the Envoy token mount."""
+"""Check chart-driven agent restarts, per-DaemonSet rollout limits, the socket LB scope,
+the Envoy token mount and the Hubble UI image pins."""
 
 import copy
 import os
@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 
+import jinja2
 import yaml
 
 
@@ -16,6 +17,11 @@ ROOT = LAYER.parents[1]
 HELM = os.environ.get("HELM", "helm")
 CHECKSUM = "cilium.io/cilium-configmap-checksum"
 STRATEGY = {"type": "RollingUpdate", "rollingUpdate": {"maxUnavailable": 1}}
+
+
+def tag(image):
+    """quay.io/cilium/hubble-ui:v0.13.7@sha256:... -> (0, 13, 7)"""
+    return tuple(int(part) for part in image.split(":")[1].split("@")[0].lstrip("v").split("."))
 
 
 class CiliumRolloutTests(unittest.TestCase):
@@ -47,7 +53,7 @@ class CiliumChartRolloutTests(unittest.TestCase):
             raise AssertionError("render tests must use the pinned Cilium chart")
         cls.values = yaml.safe_load((LAYER / "cilium-values.yaml").read_text())
 
-    def render(self, *, enabled=False, debug=False, rollout=None, hostns_only=None):
+    def render(self, *, enabled=False, debug=False, rollout=None, hostns_only=None, set_string=()):
         values = copy.deepcopy(self.values)
         values["hostFirewall"] = {"enabled": enabled}
         values["debug"] = {"enabled": debug}
@@ -66,7 +72,8 @@ class CiliumChartRolloutTests(unittest.TestCase):
             values["socketLB"] = {"hostNamespaceOnly": hostns_only}
         result = subprocess.run(
             [HELM, "template", "h3xinfra-cilium-main", self.chart,
-             "--namespace", "kube-system", "-f", "-"],
+             "--namespace", "kube-system", "-f", "-",
+             *[arg for value in set_string for arg in ("--set-string", value)]],
             input=yaml.safe_dump(values), capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -138,6 +145,31 @@ class CiliumChartRolloutTests(unittest.TestCase):
         envoy = self.render()["DaemonSet", "cilium-envoy"]["spec"]["template"]["spec"]
         self.assertIs(envoy["automountServiceAccountToken"], False)
         self.assertNotIn("initContainers", envoy)
+
+    def test_hubble_ui_runs_the_inventory_pins(self):
+        pins = yaml.safe_load((ROOT / "inventory/production/group_vars/all/versions.yml").read_text())
+        plays = yaml.safe_load((LAYER / "standup.yml").read_text())
+        task = next(task for play in plays for task in play.get("tasks", [])
+                    if task["name"] == "Deploy Cilium via Helm")
+        overrides = [jinja2.Template(item["value"]).render(image_versions=pins["image_versions"])
+                     for item in task["kubernetes.core.helm"]["set_values"]
+                     if item["value"].startswith("hubble.ui.")]
+
+        def images(documents):
+            pod = documents["Deployment", "hubble-ui"]["spec"]["template"]["spec"]
+            return {container["name"]: container["image"] for container in pod["containers"]}
+
+        pinned = images(self.render(set_string=overrides))
+        # The Renovate markers of image_versions.hubble_ui* name these repositories.
+        self.assertEqual(pinned, {
+            "frontend": "quay.io/cilium/hubble-ui:" + pins["image_versions"]["hubble_ui"],
+            "backend": "quay.io/cilium/hubble-ui-backend:" + pins["image_versions"]["hubble_ui_backend"],
+        })
+        # A chart with a newer Hubble UI fails here: update the pins first.
+        chart_defaults = images(self.render())
+        for name, image in pinned.items():
+            with self.subTest(container=name):
+                self.assertGreaterEqual(tag(image), tag(chart_defaults[name]))
 
 
 if __name__ == "__main__":
