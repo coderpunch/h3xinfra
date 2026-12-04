@@ -6,7 +6,7 @@
 # Phase 1: Install the Keycloak Operator + deploy a CNPG-backed Keycloak.
 #
 # The operator owns the StatefulSet, Service, soft topology spread constraints
-# and JGroups KUBE_PING discovery for multi-instance Infinispan cache. The main
+# and the JGroups configuration for multi-instance Infinispan cache. The main
 # chart owns the PDB and sets a required pod anti-affinity, so the Keycloak
 # replicas run on different nodes. Postgres is a CloudNativePG `Cluster` with
 # required pod anti-affinity to keep the primary and standby on different

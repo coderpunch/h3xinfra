@@ -10,8 +10,8 @@ have a maximum of 63 characters, and the name a maximum of 253.
 {{- end }}
 # Keycloak instance managed by the Keycloak Operator
 # (k8s.keycloak.org/v2beta1). The operator owns the StatefulSet, the
-# Service, soft topology spread constraints, JGroups KUBE_PING discovery
-# for multi-replica Infinispan cache, and rolling upgrades. This chart sets
+# Service, soft topology spread constraints, the JGroups configuration for the
+# multi-replica Infinispan cache, and rolling upgrades. This chart sets
 # the required pod anti-affinity below and owns the PDB in
 # templates/pdb.yaml.
 apiVersion: k8s.keycloak.org/v2beta1
@@ -22,6 +22,10 @@ metadata:
     {{- include "h3xinfra-keycloak-main.labels" . | nindent 4 }}
 spec:
   instances: {{ .Values.instances | default 2 }}
+  # Keycloak makes no Kubernetes API calls. The default JGroups stack
+  # (jdbc-ping) finds the other replicas through the database. Thus, the
+  # pods get no ServiceAccount token.
+  automountServiceAccountToken: false
   image: {{ printf "%s:%s" .Values.image.repository (required "image.tag is required" .Values.image.tag | toString) | quote }}
   startOptimized: false
   hostname:

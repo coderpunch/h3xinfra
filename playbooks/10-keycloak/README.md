@@ -79,7 +79,8 @@ After that prerequisite, the standup playbook does these steps:
    - A StatefulSet.
    - A Service.
    - Soft topology spread constraints across nodes and zones (`ScheduleAnyway`).
-   - JGroups KUBE_PING discovery for the Infinispan distributed cache.
+   - The JGroups configuration for the Infinispan distributed cache. The
+     replicas find each other through the database (`jdbc-ping`).
    - Rolling updates.
 
    The spread constraints allow more than one Keycloak pod on one node. Thus,
@@ -90,6 +91,9 @@ After that prerequisite, the standup playbook does these steps:
    `amd64` nodes but allows `arm64` nodes. When `instances > 1`, the chart
    renders a `PodDisruptionBudget` with `minAvailable: 1`. The Operator does
    not render one.
+   Keycloak makes no Kubernetes API calls. Thus, chart 0.4.2 sets
+   `automountServiceAccountToken: false` in the CR, and the pods get no
+   ServiceAccount token.
    Releases from before chart 0.4.1 wrote the CR as `v2alpha1`. Upgrade them
    with Helm 4.1.1 or later. Helm 4.0 and 4.1.0 also compare the API version
    when they remove the objects of the previous release. Thus, they delete the

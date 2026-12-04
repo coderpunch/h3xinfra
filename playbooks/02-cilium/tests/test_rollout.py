@@ -1,4 +1,5 @@
-"""Check chart-driven agent restarts, per-DaemonSet rollout limits and the socket LB scope."""
+"""Check chart-driven agent restarts, per-DaemonSet rollout limits, the socket LB scope
+and the Envoy token mount."""
 
 import copy
 import os
@@ -125,6 +126,12 @@ class CiliumChartRolloutTests(unittest.TestCase):
         for name in ("cilium", "cilium-envoy"):
             with self.subTest(daemonset=name):
                 self.assertEqual(documents["DaemonSet", name]["spec"]["updateStrategy"], STRATEGY)
+
+    def test_envoy_pods_get_no_service_account_token(self):
+        # Envoy reads its configuration from the agent socket, not the API.
+        envoy = self.render()["DaemonSet", "cilium-envoy"]["spec"]["template"]["spec"]
+        self.assertIs(envoy["automountServiceAccountToken"], False)
+        self.assertNotIn("initContainers", envoy)
 
 
 if __name__ == "__main__":

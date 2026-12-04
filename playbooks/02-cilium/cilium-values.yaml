@@ -59,6 +59,14 @@ envoy:
     rollingUpdate:
       maxUnavailable: 1
 
+# Envoy gets its configuration from the local agent through a socket. It makes
+# no Kubernetes API calls, so its pods get no ServiceAccount token. The init
+# container of envoy.nodeLocality reads the API: set automount to true before
+# you enable that option.
+serviceAccounts:
+  envoy:
+    automount: false
+
 # The chart names its ordinary (non-hook) certgen Job from a pod-spec checksum.
 # Changing these resources replaces that Job; --no-hooks does not suppress it.
 # Certgen reuses the existing CA with --ca-reuse-secret and can reissue leaves.

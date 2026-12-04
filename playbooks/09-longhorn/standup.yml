@@ -289,6 +289,25 @@
         # one restart per node), which routinely overruns 120s on this fleet.
         timeout: "600s"
 
+    # The UI serves static files, and its nginx sends the API calls to the
+    # Longhorn manager. It makes no Kubernetes API calls, so its pods do not
+    # need a ServiceAccount token. The chart has no value for this field. The
+    # chart does not set the field, so a Helm upgrade keeps it.
+    - name: Remove the ServiceAccount token from the Longhorn UI pods
+      kubernetes.core.k8s:
+        state: patched
+        wait: true
+        definition:
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: longhorn-ui
+            namespace: "{{ longhorn.namespace }}"
+          spec:
+            template:
+              spec:
+                automountServiceAccountToken: false
+
     - name: Verify the V2 data engine has stopped after disabling it
       when: not ansible_check_mode
       block:
