@@ -1,6 +1,6 @@
 """Static check for the Keycloak event log lines that the Loki alerts read.
 
-realm_events.tftest.hcl checks the events resource with a mocked provider.
+realm_events.tftest.hcl checks the events resources with a mocked provider.
 This check makes sure that the Keycloak CR keeps the default jboss-logging
 levels and the default console log (error events at WARN, plain text lines).
 """
