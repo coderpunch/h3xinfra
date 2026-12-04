@@ -56,6 +56,12 @@ apiserver_pod_security:
     namespaces:
     - kube-system
 
+# SSH accounts (playbooks/00-prep/standup.yml). sshd allows ansible_user and
+# the accounts in this list. All other accounts cannot sign in with SSH. The
+# value is necessary: 00-prep stops if the inventory does not set it. Use []
+# for ansible_user only.
+ssh_allow_users: []
+
 # Kubelet hardening (playbooks/01-k3s/standup.yml). Both default to false.
 # protect_kernel_defaults: the playbook pins and checks the kernel values that
 # the kubelet expects before the kubelet restarts.

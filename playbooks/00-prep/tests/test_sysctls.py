@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import unittest
 
+from jinja2 import Template
 import yaml
 
 
@@ -60,6 +61,40 @@ class SrcValidMarkTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNotNone(SETS_ONE.search(text))
         self.assertIsNone(SETS_ONE.search('- { name: net.ipv4.conf.all.src_valid_mark, value: "0" }'))
+
+
+class KernelHardeningTests(unittest.TestCase):
+    """Defense-in-depth sysctls (security analysis SA-42)."""
+
+    def setUp(self):
+        self.playbook = yaml.safe_load((PREP / "standup.yml").read_text())
+        self.items = dict(sysctl_items(self.playbook))
+
+    def test_values(self):
+        self.assertEqual(self.items["kernel.sysrq"], "176")
+        self.assertEqual(self.items["kernel.unprivileged_bpf_disabled"], "1")
+        # 2 also blinds the Cilium programs; a blinded program can fail to JIT,
+        # and with CONFIG_BPF_JIT_ALWAYS_ON it then does not load.
+        self.assertEqual(self.items["net.core.bpf_jit_harden"], "1")
+        self.assertEqual(self.items["kernel.kexec_load_disabled"], "1")
+
+    def test_kexec_stays_open_where_kdump_is_enabled(self):
+        # kdump-tools.service loads the crash kernel through kexec after
+        # systemd-sysctl at boot.
+        tasks = self.playbook[0]["tasks"]
+        names = [task["name"] for task in tasks]
+        check = tasks[names.index("Check if kdump runs at boot")]
+        self.assertEqual(check["ansible.builtin.command"], "systemctl is-enabled kdump-tools.service")
+        self.assertFalse(check["changed_when"])
+        self.assertFalse(check["failed_when"])
+        self.assertFalse(check["check_mode"])
+        block = tasks[names.index("Block kexec where kdump does not use it")]
+        state = Template(block["ansible.posix.sysctl"]["state"])
+        result = check["register"]
+        # systemctl is-enabled: 0 for enabled, 1 for disabled, 4 for no such unit.
+        self.assertEqual(state.render({result: {"rc": 0}}), "absent")
+        for rc in (1, 4):
+            self.assertEqual(state.render({result: {"rc": rc}}), "present")
 
 
 if __name__ == "__main__":

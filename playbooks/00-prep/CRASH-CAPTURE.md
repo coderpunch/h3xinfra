@@ -179,6 +179,12 @@ pulls in a kernel.
 Normal reboots keep their normal boot path. They do not use the kexec-tools
 fast reboot.
 
+`standup.yml` sets `kernel.kexec_load_disabled=1` in `/etc/sysctl.conf` on
+nodes where `kdump-tools.service` is not enabled. With that value, kdump
+cannot load its crash kernel at boot. The stage run removes the line, and
+`standup.yml` does not add it again while `kdump-tools.service` is enabled.
+The kernel keeps the value 1 until the next reboot.
+
 ### GRUB And Capture Initramfs
 
 The playbook keeps the GRUB fragment that the package owns, and rebuilds GRUB.

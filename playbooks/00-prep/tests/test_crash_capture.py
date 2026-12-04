@@ -185,6 +185,16 @@ class PlaybookSafetyTests(unittest.TestCase):
                     {"argv": ["/etc/kernel/postinst.d/kdump-tools", "{{ ansible_facts.kernel }}"]},
                 ))
 
+    def test_staging_lets_kdump_load_at_boot(self):
+        # standup.yml sets kernel.kexec_load_disabled=1 where kdump-tools is
+        # not enabled yet; the line must go before the next boot.
+        names = [task["name"] for task in self.tasks]
+        remove = self.tasks[names.index("Let kdump load its crash kernel at the next boot")]
+        self.assertEqual(remove["ansible.posix.sysctl"],
+                         {"name": "kernel.kexec_load_disabled", "state": "absent", "reload": False})
+        self.assertLess(names.index(remove["name"]),
+                        names.index("Enable kdump for the next boot without loading a crash kernel now"))
+
     def test_dump_permissions_and_retention(self):
         config = next(task for task in self.tasks if "ansible.builtin.lineinfile" in task)
         self.assertEqual(config["ansible.builtin.lineinfile"]["mode"], "0600")
