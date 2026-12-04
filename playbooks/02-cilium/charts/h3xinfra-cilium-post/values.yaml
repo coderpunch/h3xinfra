@@ -19,3 +19,12 @@ hostFirewall:
   trustedCIDRs:
     ipv4: []
     ipv6: []
+
+# Ingress allowlists for the Hubble Relay and Hubble UI pods (kube-system).
+# The relay admits only the Hubble UI pods and Prometheus. The UI admits no
+# pod: use kubectl port-forward. See templates/hubble-network-policy.yaml.
+hubbleNetworkPolicy:
+  enabled: true
+  prometheusNamespace: monitoring
+  prometheusPodLabels:
+    app.kubernetes.io/name: prometheus

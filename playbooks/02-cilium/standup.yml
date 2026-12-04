@@ -123,7 +123,7 @@
       # Keep the previous restart waiter's budget before policy/label changes.
       timeout: "1800s"
 
-  - name: Deploy Cilium host firewall policy via Helm
+  - name: Deploy Cilium host firewall and Hubble policies via Helm
     kubernetes.core.helm:
       name: "{{ cilium.release_name_prefix }}-post"
       chart_ref: "{{ playbook_dir }}/charts/h3xinfra-cilium-post"
@@ -137,6 +137,10 @@
             key: "{{ host_fw_label_key }}"
             value: "{{ host_fw_label_value }}"
           trustedCIDRs: "{{ host_fw_trusted_cidrs }}"
+        # Ingress allowlists for the Hubble Relay and Hubble UI pods. Set the
+        # inventory key to false to roll back.
+        hubbleNetworkPolicy:
+          enabled: "{{ cilium.hubble_network_policy.enabled | default(true) | bool }}"
       state: present
       wait: true
       timeout: "120s"
