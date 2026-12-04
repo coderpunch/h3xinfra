@@ -121,6 +121,12 @@ class CiliumChartRolloutTests(unittest.TestCase):
         self.assertEqual(data["kube-proxy-replacement"], "true")
         self.assertEqual(data["bpf-lb-sock-hostns-only"], "true")
 
+    def test_secrets_namespace_enforces_restricted(self):
+        # No pods run in the namespace for synced TLS Secrets.
+        labels = self.render()["Namespace", "cilium-secrets"]["metadata"]["labels"]
+        for mode in ("enforce", "audit", "warn"):
+            self.assertEqual(labels[f"pod-security.kubernetes.io/{mode}"], "restricted")
+
     def test_rendered_agent_and_envoy_roll_one_at_a_time(self):
         documents = self.render()
         for name in ("cilium", "cilium-envoy"):
