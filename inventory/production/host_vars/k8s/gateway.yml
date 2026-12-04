@@ -17,8 +17,8 @@ gateway:
         ports: [8080]
     # Route backends outside the cluster (Backend objects with an FQDN).
     external_backends:
-      - cidrs: ["192.168.1.100/32"]
-        ports: [5001]
+      - cidrs: ["192.0.2.50/32"]
+        ports: [8443]
     # Public IPv4 address of the OIDC issuer host, if the router sends it
     # back to the Gateway VIP.
     issuer_cidrs: ["203.0.113.10/32"]
