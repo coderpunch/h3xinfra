@@ -1,0 +1,91 @@
+---
+# =============================================================================
+# Skip files for the manifests that K3s bundles.
+#
+# At each start, K3s writes its packaged manifests to the manifests directory
+# of each control-plane node, and its deploy controller applies them. When
+# <name>.yaml.skip is in the same directory, K3s does not apply <name>.yaml
+# (docs.k3s.io/installation/packaged-components). A skip file does not remove
+# or change the objects that K3s applied before.
+#
+# The `k3s_skip_manifests` inventory variable (group_vars/k3s_cluster) is the
+# list of manifest names without `.yaml`. This playbook writes a skip file for
+# each name, and removes each other `*.yaml.skip` file in the directory. An
+# empty list removes all skip files. Without the variable, the playbook
+# changes nothing. No K3s restart: the deploy controller reads the directory
+# while K3s runs.
+#
+# standup.yml imports this playbook before the first play that can restart
+# K3s. Thus, a new control-plane node has its skip files before its first
+# start. To deploy only this change, run this playbook.
+# =============================================================================
+- name: Write the skip files of the bundled K3s manifests
+  hosts: server
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars:
+    k3s_data_dir: /var/lib/rancher/k3s
+    k3s_manifests_dir: "{{ k3s_data_dir }}/server/manifests"
+    k3s_skip_names: "{{ k3s_skip_manifests | default([], true) }}"
+    k3s_skip_files: "{{ k3s_skip_names | map('regex_replace', '$', '.yaml.skip') | list }}"
+  tasks:
+    # A name is one file name part: no "/", no "..", no ".yaml". fullmatch:
+    # with `match`, "$" also matches before a newline at the end.
+    - name: Check the names in k3s_skip_manifests
+      ansible.builtin.assert:
+        that:
+          - k3s_skip_names is sequence
+          - k3s_skip_names is not string
+          - k3s_skip_names is not mapping
+          - >-
+            k3s_skip_names | select('regex', '[a-z0-9][a-z0-9-]*', match_type='fullmatch')
+            | list | length == k3s_skip_names | length
+        fail_msg: >-
+          k3s_skip_manifests must be a list of manifest names without .yaml,
+          for example [gateway-api-crd]. Each name has only a-z, 0-9 and "-".
+          Value: {{ k3s_skip_manifests | default('(absent)') }}
+        quiet: true
+
+    # The owner and modes that K3s uses. On a new node, K3s is not installed
+    # yet, so the directories are not there. The file module gives its mode to
+    # each parent directory that it creates. Thus, each level has its item.
+    - name: Create the K3s data, server and manifests directories
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "{{ item.mode }}"
+      loop:
+        - {path: "{{ k3s_data_dir }}", mode: "0755"}
+        - {path: "{{ k3s_data_dir }}/server", mode: "0700"}
+        - {path: "{{ k3s_manifests_dir }}", mode: "0700"}
+      when: k3s_skip_names | length > 0
+
+    - name: Find the skip files on the node
+      ansible.builtin.find:
+        paths: "{{ k3s_manifests_dir }}"
+        patterns: "*.yaml.skip"
+      register: k3s_skip_found
+      when: k3s_skip_manifests is defined
+
+    # K3s checks only that the file is there. An empty file is enough.
+    - name: Write a skip file for each name in the list
+      ansible.builtin.copy:
+        content: ""
+        dest: "{{ k3s_manifests_dir }}/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ k3s_skip_files }}"
+
+    # K3s applies the manifest again at its next start. While K3s runs, it
+    # applies the manifest only when the content differs from the checksum in
+    # the Addon object of the manifest (kube-system/<name>).
+    - name: Remove the skip files that are not in the list
+      ansible.builtin.file:
+        path: "{{ k3s_manifests_dir }}/{{ item }}"
+        state: absent
+      loop: "{{ (k3s_skip_found.files | default([])) | map(attribute='path') | map('basename') | difference(k3s_skip_files) }}"
+      when: k3s_skip_manifests is defined

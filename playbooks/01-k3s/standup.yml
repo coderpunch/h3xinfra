@@ -268,6 +268,13 @@
     - name: Write the kubelet unsafe sysctl allowlist
       ansible.builtin.import_tasks: tasks/kubelet-sysctls.yml
 
+# Skip files for the bundled K3s manifests (k3s_skip_manifests). It runs
+# before the first play that can restart K3s (registries.yml, kata-ci.yml and
+# the install). Thus, K3s does not apply a skipped manifest at a restart in
+# this run, and a new control-plane node has the files before its first start.
+- name: Write the skip files of the bundled K3s manifests
+  import_playbook: bundled-manifests.yml
+
 # Stop before K3s restarts if kube-proxy is disabled too early.
 - name: Check the kube-proxy replacement settings
   import_playbook: kube-proxy-preflight.yml

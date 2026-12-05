@@ -46,6 +46,43 @@ sets the mode to 0600 without a restart. To deploy only this change, run
 `apiserver-config.yml`. See
 [Apiserver configuration and staged rollout](#apiserver-configuration-and-staged-rollout).
 
+# Skip Files for Bundled Manifests
+
+At each start, K3s writes its packaged manifests to
+`/var/lib/rancher/k3s/server/manifests` on each control-plane node. Its deploy
+controller applies them. When `<name>.yaml.skip` is in the same directory, K3s
+does not apply `<name>.yaml`. A skip file does not remove or change the objects
+that K3s applied before. See the
+[K3s documentation on packaged components](https://docs.k3s.io/installation/packaged-components).
+
+`bundled-manifests.yml` writes the skip files. The `k3s_skip_manifests`
+inventory variable (`group_vars/k3s_cluster`) is the list of manifest names
+without `.yaml`:
+
+```yaml
+k3s_skip_manifests:
+  - gateway-api-crd
+```
+
+- The playbook writes an empty skip file for each name. It removes each other
+  `*.yaml.skip` file in the directory. An empty list removes all skip files.
+- Without the variable, the playbook changes nothing.
+- A name has only `a-z`, `0-9` and `-`. Another name stops the playbook
+  before it changes a node.
+- `standup.yml` imports the playbook before the first play that can restart
+  K3s. Thus, a new control-plane node has its skip files before its first
+  start.
+- The playbook does not restart K3s. To deploy only this change, run
+  `bundled-manifests.yml`.
+
+When you remove a name, K3s applies the manifest again at its next start.
+While K3s runs, it applies the manifest only when the content differs from the
+checksum in the `Addon` object of the manifest (`kube-system/<name>`). Remove a
+name only after the K3s upgrade that makes the skip file unnecessary. Use a
+separate run of `bundled-manifests.yml` for the removal. If `standup.yml`
+removes the skip file, a restart of the old K3s release in the same run can
+apply the manifest again before the upgrade.
+
 # Recovery: cred/passwd newer than datastore
 
 In this failure, K3s on a control-plane node stops at each start with this

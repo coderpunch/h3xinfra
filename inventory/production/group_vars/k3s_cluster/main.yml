@@ -97,3 +97,10 @@ kubelet_seccomp_default: false
 # See the 01-k3s README, "Kata Containers for CI Pods".
 # kata_version: "4.4.0"
 # kata_sha256: "ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986"
+
+# Skip files for the bundled K3s manifests (playbooks/01-k3s/bundled-manifests.yml).
+# Off when not set. Each name is a manifest name without .yaml. The playbook
+# writes <name>.yaml.skip on each control-plane node and removes each other
+# skip file there. See the 01-k3s README, "Skip Files for Bundled Manifests".
+# k3s_skip_manifests:
+#   - gateway-api-crd
