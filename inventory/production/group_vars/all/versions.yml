@@ -82,7 +82,7 @@ image_versions:
   # the chart's repository, the ECR Public mirror of the official image. A
   # renovate.json rule keeps the updates on 8.6, the chart's Redis line.
   # renovate: datasource=docker depName=ecr-public.aws.com/docker/library/redis
-  argocd_redis: "8.6.9-alpine@sha256:a7899374aeef41f2dfe1767cbb07ff47bfcdb6688ab47d5b3dd7c3998e4554c7"
+  argocd_redis: "8.6.9-alpine@sha256:3e3576123ca0856a7060fae01421178e45f9965ebff00b012a934b2f34995e00"
   # Hubble UI (02-cilium), pinned by index digest. The default tags of the
   # Cilium chart trail the Hubble UI releases, so the tags are pinned here.
   # The names are the chart's repositories. A test in 02-cilium fails when
