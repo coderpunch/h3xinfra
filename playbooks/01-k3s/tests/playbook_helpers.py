@@ -41,12 +41,17 @@ def environment(native=True):
         "items2dict": lambda items: {i["key"]: i["value"] for i in items},
         "to_nice_yaml": lambda data, indent=4: yaml.safe_dump(data, indent=indent, default_flow_style=False),
         "dirname": lambda p: str(Path(p).parent),
+        "basename": lambda p: Path(p).name,
+        "regex_replace": lambda value, pattern, replacement: re.sub(pattern, replacement, value),
+        "difference": lambda a, b: list(dict.fromkeys(x for x in a if x not in b)),
         "strftime": lambda fmt, seconds, utc=False: time.strftime(fmt, (time.gmtime if utc else time.localtime)(seconds)),
         "b64decode": lambda s: base64.b64decode(s).decode(),
         "from_yaml": yaml.safe_load,
         "from_json": json.loads,
     })
     env.tests["match"] = lambda value, pattern: re.match(pattern, value) is not None
+    env.tests["regex"] = lambda value, pattern, match_type="search": (
+        getattr(re.compile(pattern), match_type)(value) is not None)
     env.tests["version"] = version_test
     return env
 
