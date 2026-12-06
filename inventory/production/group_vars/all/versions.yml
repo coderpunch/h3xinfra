@@ -61,7 +61,7 @@ image_versions:
   # Chart 2.8.0 defaults to 2024.06.58. Mailu ships 2024.06 security fixes as
   # image releases without a new chart, so pin the tag here (mailuVersion).
   # renovate: datasource=docker depName=ghcr.io/mailu/admin
-  mailu: "2024.06.77"
+  mailu: "2024.06.78"
   # ClamAV for Mailu, pinned by digest. Mailu's 2024.06 compose file uses the
   # current stable line (1.5); chart 2.8.0 still pins 1.4.
   # renovate: datasource=docker depName=docker.io/clamav/clamav-debian
@@ -70,7 +70,7 @@ image_versions:
   # extended release with security fixes until 2030-09-01; a renovate.json
   # rule keeps the updates on 8.2.
   # renovate: datasource=docker depName=docker.io/library/redis
-  mailu_redis: "8.2.11@sha256:bb302517211721bf85ae3152b663c848a7cb36e79b02d69239ce20b5ddce95be"
+  mailu_redis: "8.2.12@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3"
   # Apache Tika for Mailu (attachment text for the full-text search), pinned
   # by index digest. Chart 2.8.0 pins a 3.2.3.0-full build from 2025-09. Tika 4
   # tags have three parts (4.2.0-full), so Renovate proposes only 3.x tags:
@@ -82,7 +82,7 @@ image_versions:
   # the chart's repository, the ECR Public mirror of the official image. A
   # renovate.json rule keeps the updates on 8.6, the chart's Redis line.
   # renovate: datasource=docker depName=ecr-public.aws.com/docker/library/redis
-  argocd_redis: "8.6.9-alpine@sha256:a7899374aeef41f2dfe1767cbb07ff47bfcdb6688ab47d5b3dd7c3998e4554c7"
+  argocd_redis: "8.6.9-alpine@sha256:3e3576123ca0856a7060fae01421178e45f9965ebff00b012a934b2f34995e00"
   # Hubble UI (02-cilium), pinned by index digest. The default tags of the
   # Cilium chart trail the Hubble UI releases, so the tags are pinned here.
   # The names are the chart's repositories. A test in 02-cilium fails when
