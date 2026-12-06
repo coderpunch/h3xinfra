@@ -41,7 +41,7 @@ pip3 install --break-system-packages --ignore-installed -r "${H3XINFRA_ROOT}/req
 # up a plugin release that breaks kubernetes.core.helm diffs. Idempotent: a
 # matching install is left alone, a different version is replaced.
 # renovate: datasource=github-releases depName=databus23/helm-diff
-HELM_DIFF_VERSION="v3.15.15"
+HELM_DIFF_VERSION="v3.15.16"
 # helm-diff release signing key. The fingerprint is published in the upstream
 # README and in each release note. Helm 4 verifies the signed .prov file of a
 # release tarball against this key; a git URL install cannot be verified.
