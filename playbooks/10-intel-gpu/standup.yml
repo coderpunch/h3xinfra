@@ -59,16 +59,21 @@
         wait: true
         timeout: "300s"
 
-    # The plugin registers the GPUs some seconds after its pod starts.
-    - name: Wait until a node advertises an Intel GPU
+    # The plugin registers the GPUs some seconds after its pod starts. A node
+    # shows "0" for 5 minutes after its plugin stops, so count only nodes
+    # with more than 0. Set intel_gpu.min_gpu_nodes to the number of nodes
+    # with an Intel GPU: a pod that requests a GPU (Plex) then has a place on
+    # each of them.
+    - name: Wait until enough nodes advertise an Intel GPU
       kubernetes.core.k8s_info:
         kind: Node
       register: intel_gpu_nodes
       until: >-
-        intel_gpu_nodes.resources
+        (intel_gpu_nodes.resources
         | map(attribute='status.allocatable') | map('dict2items') | flatten
         | selectattr('key', 'equalto', 'gpu.intel.com/i915')
-        | list | length > 0
+        | rejectattr('value', 'equalto', '0')
+        | list | length) >= (intel_gpu.min_gpu_nodes | default(1) | int)
       retries: 12
       delay: 10
 

@@ -6,3 +6,6 @@ intel_gpu:
   release_name_prefix: "h3xinfra-intel-gpu"
   # Number of containers that can use one GPU at the same time.
   shared_dev_num: 1
+  # The number of nodes that must advertise an Intel GPU before the
+  # playbook ends. Set it to the number of nodes with an Intel GPU.
+  min_gpu_nodes: 1

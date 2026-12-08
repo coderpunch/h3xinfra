@@ -71,6 +71,13 @@
       "automerge": true
     },
     {
+      "description": "The Intel GPU device plugin (image_versions.intel_gpu_plugin, playbooks/10-intel-gpu) writes to the kubelet device-plugin directory and to /var/run/cdi on the node, and it sets the devices, mounts and environment of each pod that requests gpu.intel.com/i915. A person reviews each image update and checks its cosign signature (playbooks/10-intel-gpu/README.md, Risk). Never automerge. Own group, so that it does not hold back the other container images. Placed after the patch/pin/digest automerge rule so this automerge: false wins",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["intel/intel-gpu-plugin"],
+      "groupName": "Intel GPU device plugin",
+      "automerge": false
+    },
+    {
       "description": "Group Kubernetes-related updates (k3s, Gateway API CRDs, kubectl binary/image) into one Monday-morning PR because k3s bumps are a node-rolling event. Regex form because minimatch globs never cross '/' (the old 'kubernetes**'/'k3s**' globs matched nothing). The datasource filter keeps the pypi kubernetes client, the kubernetes.core collection and the hashicorp/kubernetes provider out. Cron schedule (Mon 00:00-09:59 in `timezone`) only gates branch creation; existing branches still rebase",
       "groupName": "Kubernetes",
       "schedule": ["* 0-9 * * 1"],

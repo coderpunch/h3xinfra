@@ -1,7 +1,7 @@
 {{- $tag := required "image.tag is required" .Values.image.tag | toString }}
 # The upstream DaemonSet (v0.37.3), with these changes: labels and name from
 # the chart, the image from the values, -shared-dev-num, the priority class,
-# and runAsUser 0 written out. The plugin needs root to make its socket in the
+# recursiveReadOnly Enabled on /dev, and runAsUser 0 written out. The plugin needs root to make its socket in the
 # kubelet directory, which root owns. It keeps no capability, has a read-only
 # root file system, and reads /dev read-only.
 apiVersion: apps/v1
@@ -69,10 +69,13 @@ spec:
         resources:
           {{- toYaml .Values.resources | nindent 10 }}
         volumeMounts:
+        # Upstream uses IfPossible, which falls back to a plain read-only
+        # mount without a message. Enabled stops the pod instead, so the
+        # submounts of /dev (shm, mqueue, pts) are never writable.
         - name: devfs
           mountPath: /host/dev
           readOnly: true
-          recursiveReadOnly: IfPossible
+          recursiveReadOnly: Enabled
         - name: kubeletsockets
           mountPath: /var/lib/kubelet/device-plugins
         - name: cdipath

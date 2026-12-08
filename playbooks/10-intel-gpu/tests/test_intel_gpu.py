@@ -7,6 +7,7 @@ import re
 import subprocess
 import unittest
 
+import jinja2
 import yaml
 
 
@@ -64,12 +65,18 @@ class ChartTests(unittest.TestCase):
                                    "cdipath": "/var/run/cdi"})
         mounts = {m["name"]: m for m in self.container["volumeMounts"]}
         self.assertIs(mounts["devfs"]["readOnly"], True)
+        self.assertEqual(mounts["devfs"]["recursiveReadOnly"], "Enabled")
         self.assertEqual(mounts["devfs"]["mountPath"], "/host/dev")
         self.assertIn("-prefix=/host", self.container["args"])
 
     def test_scheduling(self):
         self.assertEqual(self.pod["nodeSelector"], {"kubernetes.io/arch": "amd64"})
         self.assertEqual(self.pod["priorityClassName"], "h3xinfra-platform-critical")
+        classes = yaml.safe_load((LAYER.parent / "01-priorityclasses/standup.yml").read_text())
+        names = [t["kubernetes.core.k8s"]["definition"]["metadata"]["name"]
+                 for p in classes for t in p.get("tasks", [])
+                 if t.get("kubernetes.core.k8s", {}).get("definition", {}).get("kind") == "PriorityClass"]
+        self.assertIn(self.pod["priorityClassName"], names)
         self.assertIn("-shared-dev-num=1", self.container["args"])
         _, docs = render({"image": {"tag": TAG}, "sharedDevNum": 2})
         self.assertIn("-shared-dev-num=2", kinds(docs, "DaemonSet")[0]["spec"]["template"]["spec"]["containers"][0]["args"])
@@ -101,6 +108,28 @@ class PlaybookTests(unittest.TestCase):
             self.assertIsNotNone(re.fullmatch(pattern, good), good)
         for bad in ("0.37.3", "latest", "0.37.3@sha256:abc", TAG + "\n", "0.37.3@sha256:" + "A" * 64):
             self.assertIsNone(re.fullmatch(pattern, bad), bad)
+
+    def test_wait_counts_only_nodes_with_a_gpu(self):
+        task = self.tasks["Wait until enough nodes advertise an Intel GPU"]
+        env = jinja2.Environment()
+        env.filters["dict2items"] = lambda d: [{"key": k, "value": v} for k, v in d.items()]
+        env.filters["flatten"] = lambda lists: [x for sub in lists for x in sub]
+        until = env.compile_expression(task["until"])
+
+        def nodes(*values):
+            return {"resources": [{"status": {"allocatable": {"cpu": "20"} if v is None
+                                              else {"cpu": "20", "gpu.intel.com/i915": v}}} for v in values]}
+
+        for values, need, expected in (
+                (("1", "1", "1"), 3, True),
+                (("1", "1", None), 3, False),
+                (("1", "0", "1"), 3, False),
+                (("0", None, None), 1, False),
+                (("1", None, None), 1, True),
+                ((None, None, None), 1, False)):
+            with self.subTest(values=values, need=need):
+                result = until(intel_gpu_nodes=nodes(*values), intel_gpu={"min_gpu_nodes": need})
+                self.assertIs(bool(result), expected)
 
     def test_stack_imports_the_layer_after_kured(self):
         plays = yaml.safe_load((LAYER.parent / "stack-standup.yml").read_text())
