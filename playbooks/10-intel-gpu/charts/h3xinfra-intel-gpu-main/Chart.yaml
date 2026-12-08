@@ -1,0 +1,6 @@
+apiVersion: v2
+name: h3xinfra-intel-gpu-main
+description: The Intel GPU device plugin, which gives the Intel iGPU of a node to pods as the resource gpu.intel.com/i915
+type: application
+version: 0.1.0
+appVersion: "0.37.3"

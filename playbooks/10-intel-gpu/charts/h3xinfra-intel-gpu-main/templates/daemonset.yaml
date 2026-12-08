@@ -1,0 +1,95 @@
+{{- $tag := required "image.tag is required" .Values.image.tag | toString }}
+# The upstream DaemonSet (v0.37.3), with these changes: labels and name from
+# the chart, the image from the values, -shared-dev-num, the priority class,
+# recursiveReadOnly Enabled on /dev, and runAsUser 0 written out. The plugin needs root to make its socket in the
+# kubelet directory, which root owns. It keeps no capability, has a read-only
+# root file system, and reads /dev read-only.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ include "h3xinfra-intel-gpu-main.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-intel-gpu-main.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "h3xinfra-intel-gpu-main.selectorLabels" . | nindent 6 }}
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        {{- include "h3xinfra-intel-gpu-main.selectorLabels" . | nindent 8 }}
+    spec:
+      # The plugin talks only to the kubelet, through a socket file. It does
+      # not use the Kubernetes API.
+      automountServiceAccountToken: false
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: intel-gpu-plugin
+        image: "{{ .Values.image.repository }}:{{ $tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+          - -prefix=/host
+          - -shared-dev-num={{ int .Values.sharedDevNum }}
+        env:
+          - name: NODE_NAME
+            valueFrom:
+              fieldRef:
+                fieldPath: spec.nodeName
+          - name: HOST_IP
+            valueFrom:
+              fieldRef:
+                fieldPath: status.hostIP
+        securityContext:
+          seLinuxOptions:
+            type: "container_device_plugin_t"
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
+        resources:
+          {{- toYaml .Values.resources | nindent 10 }}
+        volumeMounts:
+        # Upstream uses IfPossible, which falls back to a plain read-only
+        # mount without a message. Enabled stops the pod instead, so the
+        # submounts of /dev (shm, mqueue, pts) are never writable.
+        - name: devfs
+          mountPath: /host/dev
+          readOnly: true
+          recursiveReadOnly: Enabled
+        - name: kubeletsockets
+          mountPath: /var/lib/kubelet/device-plugins
+        - name: cdipath
+          mountPath: /var/run/cdi
+      volumes:
+      - name: devfs
+        hostPath:
+          path: /dev
+          type: Directory
+      - name: kubeletsockets
+        hostPath:
+          path: /var/lib/kubelet/device-plugins
+          type: Directory
+      - name: cdipath
+        hostPath:
+          path: /var/run/cdi
+          type: DirectoryOrCreate

@@ -36,6 +36,10 @@
 # time when set. Depends on Longhorn's nodeDrainPolicy from 09-longhorn.
 - import_playbook: 10-kured/standup.yml
 
+# Intel GPU device plugin: gives the iGPU of a node to pods (Plex hardware
+# transcoding) as the resource gpu.intel.com/i915.
+- import_playbook: 10-intel-gpu/standup.yml
+
 # With mailu.external_workloads, another tool creates the Mailu namespace
 # after this stack. Run 10-mailu/standup.yml after that tool. The `when` also
 # applies to the kube-connect play on localhost, where `mailu` is not defined.
