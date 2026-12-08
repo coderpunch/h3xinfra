@@ -1,0 +1,80 @@
+---
+# Intel GPU device plugin. The plugin finds the Intel GPUs of each node and
+# registers them with the kubelet as the resource gpu.intel.com/i915. A pod
+# gets one GPU with the limit `gpu.intel.com/i915: 1`. The plugin then gives
+# the pod the device files of that GPU (/dev/dri/cardN, /dev/dri/renderDN).
+# Use: hardware video transcoding (Plex). See README.md.
+#
+# Pod Security: privileged. The plugin needs hostPath volumes: /dev (read
+# only), the kubelet device-plugin directory and the CDI directory. It runs
+# with no capability and with a read-only root file system.
+
+- import_playbook: ../99-utils/kube-connect.yml
+
+- name: Deploy the Intel GPU device plugin
+  hosts: k8s
+  gather_facts: false
+
+  tasks:
+    # A tag without the digest pulls whatever the registry serves now.
+    - name: Check the image pin
+      ansible.builtin.assert:
+        that:
+          - image_versions.intel_gpu_plugin is defined
+          - >-
+            [image_versions.intel_gpu_plugin | string]
+            | select('regex', '[0-9][0-9.]*@sha256:[0-9a-f]{64}', match_type='fullmatch')
+            | list | length == 1
+        fail_msg: >-
+          image_versions.intel_gpu_plugin must be <version>@sha256:<digest>.
+          Value: {{ image_versions.intel_gpu_plugin | default('(absent)') }}
+        quiet: true
+
+    - name: Create the Intel GPU plugin namespace
+      kubernetes.core.k8s:
+        state: present
+        wait: true
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: "{{ intel_gpu.namespace }}"
+            labels:
+              pod-security.kubernetes.io/enforce: privileged
+              pod-security.kubernetes.io/audit: restricted
+              pod-security.kubernetes.io/warn: restricted
+
+    - name: Deploy the Intel GPU plugin via Helm
+      kubernetes.core.helm:
+        name: "{{ intel_gpu.release_name_prefix }}-main"
+        chart_ref: "{{ playbook_dir }}/charts/h3xinfra-intel-gpu-main"
+        namespace: "{{ intel_gpu.namespace }}"
+        create_namespace: false
+        values:
+          fullnameOverride: "{{ intel_gpu.release_name_prefix }}-main"
+          image:
+            tag: "{{ image_versions.intel_gpu_plugin }}"
+          sharedDevNum: "{{ intel_gpu.shared_dev_num | default(1) | int }}"
+        state: present
+        wait: true
+        timeout: "300s"
+
+    # The plugin registers the GPUs some seconds after its pod starts.
+    - name: Wait until a node advertises an Intel GPU
+      kubernetes.core.k8s_info:
+        kind: Node
+      register: intel_gpu_nodes
+      until: >-
+        intel_gpu_nodes.resources
+        | map(attribute='status.allocatable') | map('dict2items') | flatten
+        | selectattr('key', 'equalto', 'gpu.intel.com/i915')
+        | list | length > 0
+      retries: 12
+      delay: 10
+
+    - name: Show the Intel GPUs of each node
+      ansible.builtin.debug:
+        msg: "{{ item.metadata.name }}: {{ item.status.allocatable['gpu.intel.com/i915'] | default('none') }}"
+      loop: "{{ intel_gpu_nodes.resources }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"

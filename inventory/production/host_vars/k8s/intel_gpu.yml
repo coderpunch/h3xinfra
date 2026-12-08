@@ -1,0 +1,8 @@
+---
+# Intel GPU device plugin (playbooks/10-intel-gpu). The image pin is
+# image_versions.intel_gpu_plugin in group_vars/all/versions.yml.
+intel_gpu:
+  namespace: "intel-gpu"
+  release_name_prefix: "h3xinfra-intel-gpu"
+  # Number of containers that can use one GPU at the same time.
+  shared_dev_num: 1

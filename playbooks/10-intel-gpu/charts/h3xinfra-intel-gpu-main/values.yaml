@@ -1,0 +1,38 @@
+# Intel GPU device plugin (github.com/intel/intel-device-plugins-for-kubernetes,
+# deployments/gpu_plugin/base/intel-gpu-plugin.yaml). The plugin finds the
+# Intel GPUs of each node and registers them with the kubelet. A pod gets one
+# GPU with the limit `gpu.intel.com/i915: 1`. The plugin then gives the pod
+# the device files /dev/dri/cardN and /dev/dri/renderDN of that GPU.
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Required: tag. The playbook takes it from the inventory
+# (image_versions.intel_gpu_plugin) and makes sure that it has the digest
+# (<version>@sha256:<digest>).
+image:
+  repository: intel/intel-gpu-plugin
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Number of containers that can use one GPU at the same time (plugin flag
+# -shared-dev-num). Plex uses the iGPU alone, so 1 (the plugin default).
+sharedDevNum: 1
+
+# The nodes of the plugin. A node without an Intel GPU registers no GPU, so
+# the selector only keeps the pods off the arm64 nodes.
+nodeSelector:
+  kubernetes.io/arch: amd64
+
+# The scheduler cannot place a pod that requests a GPU when the plugin does not
+# run. Thus the plugin has the priority of the platform.
+priorityClassName: h3xinfra-platform-critical
+
+# Upstream values.
+resources:
+  requests:
+    cpu: 40m
+    memory: 45Mi
+  limits:
+    cpu: 100m
+    memory: 115Mi

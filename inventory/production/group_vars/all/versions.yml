@@ -52,6 +52,10 @@ chart_versions:
 # =============================================================================
 
 image_versions:
+  # Intel GPU device plugin (playbooks/10-intel-gpu), pinned by digest. The
+  # image is amd64 only, so the digest is the image manifest, not an index.
+  # renovate: datasource=docker depName=intel/intel-gpu-plugin
+  intel_gpu_plugin: "0.37.3@sha256:020e26fc01a9f22431af8e51b97506767a32f7e50599057546611d8399a0b28b"
   # CloudNativePG PostgreSQL for the Keycloak database, pinned by index digest
   # so every instance runs the same build. Upstream froze the bare 18 / 18.x
   # tags; keep the <minor>-standard-trixie form.

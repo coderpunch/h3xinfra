@@ -1,0 +1,19 @@
+# The plugin has no network traffic: it talks to the kubelet through a socket
+# file. Thus this policy denies all ingress and all egress of the plugin pods.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "h3xinfra-intel-gpu-main.fullname" . }}-deny-all
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "h3xinfra-intel-gpu-main.labels" . | nindent 4 }}
+spec:
+  description: "The Intel GPU device plugin has no network traffic. Deny all ingress and egress."
+  endpointSelector:
+    matchLabels:
+      {{- include "h3xinfra-intel-gpu-main.selectorLabels" . | nindent 6 }}
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  ingress: []
+  egress: []
