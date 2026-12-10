@@ -74,7 +74,7 @@ image_versions:
   # extended release with security fixes until 2030-09-01; a renovate.json
   # rule keeps the updates on 8.2.
   # renovate: datasource=docker depName=docker.io/library/redis
-  mailu_redis: "8.2.12@sha256:b5f8ef9acac81e0c2fde20f83f69e9c7dc6491f9a8e21c1f7e2cad20605edfa3"
+  mailu_redis: "8.2.13@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15"
   # Apache Tika for Mailu (attachment text for the full-text search), pinned
   # by index digest. Chart 2.8.0 pins a 3.2.3.0-full build from 2025-09. Tika 4
   # tags have three parts (4.2.0-full), so Renovate proposes only 3.x tags:
