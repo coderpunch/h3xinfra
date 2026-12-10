@@ -139,7 +139,7 @@ class MailuExternalService(unittest.TestCase):
     def test_services_share_the_pool_address(self):
         svcs, _ = services([])
         a, b = svcs["mailu-pre-external"], svcs["mailu-pre-external-clients"]
-        for key in ("metallb.universe.tf/address-pool", "metallb.universe.tf/allow-shared-ip"):
+        for key in ("metallb.io/address-pool", "metallb.io/allow-shared-ip"):
             self.assertEqual(a["metadata"]["annotations"][key], b["metadata"]["annotations"][key])
         # MetalLB shares an address between Local-policy Services only when
         # their selectors are identical; their ports must not overlap.

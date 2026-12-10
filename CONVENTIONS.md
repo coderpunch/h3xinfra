@@ -730,7 +730,8 @@ service_cidr:
 ### MetalLB Load Balancer Pools
 
 Each LoadBalancer Service must name a dedicated pool with
-`metallb.universe.tf/address-pool`. Pools keep `autoAssign: false`. The core
+`metallb.io/address-pool`. Do not use the old `metallb.universe.tf/` prefix:
+MetalLB records a warning event for it. Pools keep `autoAssign: false`. The core
 MetalLB layer does not create a fallback address pool.
 
 **Dedicated pool for the shared Envoy Gateway:**

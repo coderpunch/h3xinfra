@@ -18,8 +18,8 @@ kind: Service
 metadata:
   name: {{ include "h3xinfra-mailu-pre.fullname" . }}-external
   annotations:
-    metallb.universe.tf/address-pool: {{ include "h3xinfra-mailu-pre.fullname" . }}-pool
-    metallb.universe.tf/allow-shared-ip: {{ include "h3xinfra-mailu-pre.fullname" . }}-external
+    metallb.io/address-pool: {{ include "h3xinfra-mailu-pre.fullname" . }}-pool
+    metallb.io/allow-shared-ip: {{ include "h3xinfra-mailu-pre.fullname" . }}-external
     external-dns.kubernetes.io/hostname: {{ .Values.hostname }}
     external-dns.kubernetes.io/target: "{{ .Values.publicAddresses.ipv4 }},{{ .Values.publicAddresses.ipv6 }}"
   labels:
@@ -48,8 +48,8 @@ kind: Service
 metadata:
   name: {{ include "h3xinfra-mailu-pre.fullname" . }}-external-clients
   annotations:
-    metallb.universe.tf/address-pool: {{ include "h3xinfra-mailu-pre.fullname" . }}-pool
-    metallb.universe.tf/allow-shared-ip: {{ include "h3xinfra-mailu-pre.fullname" . }}-external
+    metallb.io/address-pool: {{ include "h3xinfra-mailu-pre.fullname" . }}-pool
+    metallb.io/allow-shared-ip: {{ include "h3xinfra-mailu-pre.fullname" . }}-external
 spec:
   allocateLoadBalancerNodePorts: false
   externalTrafficPolicy: Local
