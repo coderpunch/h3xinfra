@@ -64,7 +64,7 @@ spec:
                       gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace }}
       envoyService:
         annotations:
-          metallb.universe.tf/address-pool: {{ include "h3xinfra-gateway-pre.fullname" . }}-pool
+          metallb.io/address-pool: {{ include "h3xinfra-gateway-pre.fullname" . }}-pool
           {{- with .Values.gateway.serviceAnnotations }}
           {{- toYaml . | nindent 10 }}
           {{- end }}
