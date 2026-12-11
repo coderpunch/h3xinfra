@@ -19,7 +19,7 @@ collections:
   # kubernetes.core <6.0.0 still passes `--all` to `helm list`, which Helm v4
   # removed; 6.x is the first Helm-v4-compatible line.
   - name: kubernetes.core
-    version: 6.6.0
+    version: 7.0.0
   # community.general.{ini_file,pam_limits,sudoers,terraform} are used directly
   # by the playbooks, including Terraform-based Keycloak standup and teardown.
   # 14.x has `requires_ansible: >=2.19.0`: the devcontainer (Ubuntu 24.04, PPA
