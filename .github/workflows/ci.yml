@@ -29,10 +29,10 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=renovatebot/renovate
-  RENOVATE_VERSION: 45.20.3
+  RENOVATE_VERSION: 45.29.0
   # renovate 45.x needs node ^24.22.3 or ^26.13.1
   # renovate: datasource=node-version depName=node
-  NODE_VERSION: 26.14.0
+  NODE_VERSION: 26.15.0
   # renovate: datasource=github-releases depName=helm/helm
   HELM_VERSION: v4.3.3
   # >= 1.16.2 is required by playbooks/10-keycloak/terraform/providers.tf
