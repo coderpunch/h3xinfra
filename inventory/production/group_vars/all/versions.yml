@@ -21,7 +21,7 @@ chart_versions:
   # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
   cert_manager: "v1.21.3"
   # renovate: datasource=docker depName=quay.io/keycloak/keycloak
-  keycloak: "26.8.2"
+  keycloak: "26.8.3"
   # Shared database operator, installed before Keycloak or Open WebUI clusters.
   # renovate: datasource=helm depName=cloudnative-pg registryUrl=https://cloudnative-pg.github.io/charts
   cloudnative_pg: "0.29.2"
@@ -69,7 +69,7 @@ image_versions:
   # ClamAV for Mailu, pinned by digest. Mailu's 2024.06 compose file uses the
   # current stable line (1.5); chart 2.8.0 still pins 1.4.
   # renovate: datasource=docker depName=docker.io/clamav/clamav-debian
-  mailu_clamav: "1.5.5@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd"
+  mailu_clamav: "1.5.5@sha256:e079692100c1c8b4d615dcecf9f198f192193cd384c66575680859823868676a"
   # Redis for Mailu (h3xinfra-mailu-pre), pinned by index digest. 8.2 is an
   # extended release with security fixes until 2030-09-01; a renovate.json
   # rule keeps the updates on 8.2.
