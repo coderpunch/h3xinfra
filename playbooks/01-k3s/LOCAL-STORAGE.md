@@ -110,12 +110,15 @@ ansible-playbook h3xinfra/playbooks/01-k3s/standup.yml \
 
 Use the usual protected Vault input. From the public repository, omit the
 `h3xinfra/` path prefix. The pinned
-[`k3s.orchestration` 1.2.2 server role](https://github.com/k3s-io/k3s-ansible/blob/1.2.2/roles/k3s_server/tasks/main.yml)
-restarts K3s on the selected control-plane node, even on a repeated run.
+[`k3s.orchestration` 1.3.0 server role](https://github.com/k3s-io/k3s-ansible/blob/1.3.0/roles/k3s_server/tasks/main.yml)
+restarts K3s on the selected control-plane node if one of its files changed.
+It also restarts K3s if the node has no state file (see
+[K3s Install](README.md#k3s-install)). A repeated run without a change does
+not restart K3s.
 `--forks 1` alone does not give a readiness barrier for each control-plane
-node. Its later server-count/TCP checks are weaker than a fresh local
-API/quorum check. After each run, make sure that these conditions are true
-before you continue:
+node. Its later server-count, TCP and etcd voter checks are weaker than a
+fresh local API/quorum check. After each run, make sure that these conditions
+are true before you continue:
 
 - The restarted control-plane node passes its local `/readyz` check.
 - All other control-plane nodes are ready.

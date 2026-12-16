@@ -2,7 +2,6 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-# --forks 1: the k3s standup path has no `serial` keyword; with forks>1 it
-# restarts multiple etcd-member servers (and all agents) concurrently, risking
-# quorum loss. The k3s_server role's own guidance is --forks=1 on HA clusters.
+# --forks 1: a second guard for the K3s install in 01-k3s/standup.yml (see
+# ansible.cfg).
 ansible-playbook "$H3XINFRA_FOLDER/playbooks/stack-standup.yml" --forks 1
