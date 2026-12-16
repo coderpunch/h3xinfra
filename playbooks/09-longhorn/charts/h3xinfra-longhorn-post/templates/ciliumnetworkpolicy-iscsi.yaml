@@ -1,12 +1,13 @@
 {{- if .Values.iscsiDenyPolicy.enabled }}
 ---
-# The upstream `instance-manager` NetworkPolicy admits TCP 3260 (iSCSI) from
-# all sources. The iSCSI targets do not authenticate an initiator. Only the
-# initiator on the same node needs the port, and it has a node identity.
-# This rule denies TCP 3260 from all pods and from outside the cluster. A deny
-# rule overrides the upstream allow rule. The node identities (host and
-# remote-node) stay allowed. enableDefaultDeny is off, so the policy changes
-# no other traffic.
+# Up to chart 1.13.0, the upstream `instance-manager` NetworkPolicy admitted
+# TCP 3260 (iSCSI) from all sources. Chart 1.13.1 has no rule for the port.
+# The iSCSI targets do not authenticate an initiator. Only the initiator on
+# the same node needs the port, and it has a node identity. This rule denies
+# TCP 3260 from all pods and from outside the cluster. A deny rule overrides
+# an allow rule. This policy has no rule for the node identities (host and
+# remote-node). enableDefaultDeny is off, so the policy changes no other
+# traffic.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

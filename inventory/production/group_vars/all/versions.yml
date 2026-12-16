@@ -13,7 +13,7 @@ chart_versions:
   metallb: "0.16.2"
   # Envoy Gateway controller (replaces ingress-nginx).
   # renovate: datasource=docker depName=envoyproxy/gateway-helm registryUrl=https://docker.io versioning=helm
-  envoy_gateway: "1.10.0"
+  envoy_gateway: "1.10.1"
   # renovate: datasource=helm depName=external-dns registryUrl=https://kubernetes-sigs.github.io/external-dns
   external_dns: "1.24.0"
 
@@ -28,13 +28,13 @@ chart_versions:
 
   # Infrastructure - Storage
   # renovate: datasource=helm depName=longhorn registryUrl=https://charts.longhorn.io
-  longhorn: "1.13.0"
+  longhorn: "1.13.1"
   # renovate: datasource=helm depName=csi-driver-smb registryUrl=https://raw.githubusercontent.com/kubernetes-csi/csi-driver-smb/master/charts
   csi_driver_smb: "1.20.4"
 
   # Infrastructure - Lifecycle
   # renovate: datasource=helm depName=argo-cd registryUrl=https://argoproj.github.io/argo-helm
-  argocd: "10.20.6"
+  argocd: "10.20.12"
   # Kubernetes Reboot Daemon — orchestrates rolling node reboots when
   # /var/run/reboot-required is set (e.g. after kernel updates).
   # renovate: datasource=helm depName=kured registryUrl=https://kubereboot.github.io/charts

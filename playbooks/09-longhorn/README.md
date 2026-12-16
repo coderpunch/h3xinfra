@@ -13,7 +13,7 @@ Do not patch these generated objects in place of a durable, supported setting.
 
 ## Declared Budgets
 
-`standup.yml` declares these Longhorn 1.13.0 resource controls:
+`standup.yml` declares these Longhorn 1.13.1 resource controls:
 
 | Component | Requests | Limits |
 | --- | --- | --- |
@@ -55,13 +55,16 @@ flag to keep the jobs.
 
 ## iSCSI Port
 
-The upstream `instance-manager` NetworkPolicy admits TCP 3260 (iSCSI) from all
-sources, and the iSCSI targets do not authenticate an initiator. Only the
-initiator on the same node needs the port. Post chart 0.6.0 adds the
-CiliumNetworkPolicy `<release>-iscsi-deny`. It denies TCP 3260 to the
-instance-manager pods from all pods and from outside the cluster. The node
-identities stay allowed. The policy does not switch the pods to default deny.
-Set `iscsiDenyPolicy.enabled: false` to remove it.
+Up to chart 1.13.0, the upstream `instance-manager` NetworkPolicy admitted TCP
+3260 (iSCSI) from all sources. Chart 1.13.1 has no rule for the port
+([longhorn#14416](https://github.com/longhorn/longhorn/issues/14416)). The
+iSCSI targets do not authenticate an initiator. Only the initiator on the same
+node needs the port. A NetworkPolicy does not stop traffic from the node to
+its own pods. Post chart 0.6.0 adds the CiliumNetworkPolicy
+`<release>-iscsi-deny`. It denies TCP 3260 to the instance-manager pods from
+all pods and from outside the cluster. It has no rule for the node identities.
+The policy does not switch the pods to default deny. Set
+`iscsiDenyPolicy.enabled: false` to remove it.
 
 ## UI Access
 
@@ -135,7 +138,7 @@ operational decision.
 Engines v1.12.1 and v1.13.0 have two replica-rebuild bugs that can lose data:
 [longhorn#14096](https://github.com/longhorn/longhorn/issues/14096) and
 [longhorn#14447](https://github.com/longhorn/longhorn/issues/14447). Engine
-v1.12.2 has the fixes for both. Chart 1.13.1 will also have them.
+v1.12.2 has the fixes for both. Engine v1.13.1 of chart 1.13.1 also has them.
 
 Until all volumes use a fixed engine, do these rules:
 
@@ -151,7 +154,7 @@ Remove an old engine image only when its reference count is 0.
 
 ## Attended Teardown
 
-Teardown is destructive. The Longhorn 1.13.0 Helm pre-delete Job runs
+Teardown is destructive. The Longhorn 1.13.1 Helm pre-delete Job runs
 `longhorn-manager uninstall --force`. This command can delete volumes that are
 still in use. The deletion flag allows that Job. It does not protect live data.
 
@@ -199,9 +202,9 @@ To force completion, do not do these actions:
 A revert of this source change cannot restore deleted data or reset the live
 flag.
 
-References: [Longhorn 1.13.0 uninstall procedure](https://longhorn.io/docs/1.13.0/deploy/uninstall/),
-[the pinned Helm uninstall Job](https://github.com/longhorn/charts/blob/longhorn-1.13.0/charts/longhorn/templates/uninstall-job.yaml),
-and [the pinned uninstall controller](https://github.com/longhorn/longhorn-manager/blob/v1.13.0/controller/uninstall_controller.go).
+References: [Longhorn 1.13.1 uninstall procedure](https://longhorn.io/docs/1.13.1/deploy/uninstall/),
+[the pinned Helm uninstall Job](https://github.com/longhorn/charts/blob/longhorn-1.13.1/charts/longhorn/templates/uninstall-job.yaml),
+and [the pinned uninstall controller](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/controller/uninstall_controller.go).
 
 ## Parked V2 Engine
 
@@ -285,8 +288,8 @@ only through an attended recovery plan. If you revert the source or create the
 StorageClass again, this does not restore data. It also does not safely enable
 V2 again. Future V2 use needs a new design and new prerequisites.
 
-The guards follow the [pinned V2 setting validation](https://github.com/longhorn/longhorn-manager/blob/v1.13.0/datastore/longhorn.go)
-and [instance-manager status fields](https://github.com/longhorn/longhorn-manager/blob/v1.13.0/k8s/pkg/apis/longhorn/v1beta2/instancemanager.go).
+The guards follow the [pinned V2 setting validation](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/datastore/longhorn.go)
+and [instance-manager status fields](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/k8s/pkg/apis/longhorn/v1beta2/instancemanager.go).
 They are not a lock against concurrent changes. Healthy API access and an
 attended inventory stay prerequisites.
 
@@ -314,7 +317,7 @@ application I/O.
 
 ## Explicit Gaps
 
-Longhorn 1.13.0 gives no resource values for these items:
+Longhorn 1.13.1 gives no resource values for these items:
 
 - The pre-pull sidecar of the manager
 - The UI
@@ -348,5 +351,5 @@ rollout, authentication, UI ingress and V2 safety checks. The shared
 `h3xinfra-private/tests/helm` suite renders the inventory-pinned Longhorn chart
 and checks manager/container budgets and native CSI, CPU and V2 settings.
 
-References: [Longhorn settings](https://longhorn.io/docs/1.13.0/references/settings/),
-[the 1.13.0 settings implementation](https://github.com/longhorn/longhorn-manager/blob/v1.13.0/types/setting.go).
+References: [Longhorn settings](https://longhorn.io/docs/1.13.1/references/settings/),
+[the 1.13.1 settings implementation](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/types/setting.go).

@@ -210,7 +210,8 @@ Renovate does not propose these updates:
 
 Some rules set a version ceiling (`allowedVersions`). `kubectl` stays below
 1.39.0 and `ansible-core` stays below 2.22.0. Redis stays on 8.2 for Mailu
-and on 8.6 for Argo CD.
+and on 8.6 for Argo CD. The `cloudnative-pg` chart stays below 0.30.0 until
+the operator moves to Argo CD.
 
 To get updates for a new version pin, add a
 `# renovate: datasource=<datasource> depName=<name>` comment directly above
