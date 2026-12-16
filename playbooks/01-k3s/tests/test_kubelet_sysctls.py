@@ -296,14 +296,36 @@ class StandupTests(unittest.TestCase):
         self.assertIn("tasks/kubelet-sysctls.yml", [t.get(IMPORT) for t in tasks])
 
     def test_standup_writes_before_the_install_and_does_not_restart(self):
-        # The K3s install restarts every node, so the kubelet loads the file
-        # then. Importing kubelet-sysctls.yml as well would restart twice.
+        # The K3s install restarts a node with a changed file, so the kubelet
+        # loads the file then. Importing kubelet-sysctls.yml as well would
+        # restart twice.
         imports = [p.get("import_playbook") or p.get("ansible.builtin.import_playbook") for p in self.standup]
         self.assertNotIn("kubelet-sysctls.yml", imports)
         install = next(i for i, p in enumerate(self.standup) if p.get("name") == "Cluster prep")
         self.assertLess(self.standup.index(self.kubelet_play), install)
         imported = [t.get(IMPORT) for t in self.kubelet_play["tasks"]]
         self.assertNotIn("tasks/restart-k3s.yml", imported)
+
+    def test_a_changed_kubelet_file_makes_the_install_restart_the_node(self):
+        # The k3s.orchestration roles (1.3.0) restart K3s only when one of
+        # their own files changed or the node has no state file. The kubelet
+        # files are not among them.
+        tasks = self.kubelet_play["tasks"]
+        clear = tasks[-1]
+        self.assertEqual(clear["ansible.builtin.file"],
+                         {"path": "/etc/rancher/k3s/k3s-ansible-restart.state", "state": "absent"})
+        files = [t for t in tasks[:-1] + load(DROPIN_TASKS)
+                 if "kubelet.conf.d/" in str(t.get("ansible.builtin.copy") or t.get("ansible.builtin.file"))]
+        registers = [t["register"] for t in files]
+        self.assertEqual(len(set(registers)), 7)
+        env = environment()
+        env.tests["changed"] = lambda result: result["changed"]
+        when = env.compile_expression(clear["when"])
+        unchanged = {name: {"changed": False} for name in registers}
+        self.assertFalse(when(**unchanged))
+        for name in registers:
+            with self.subTest(register=name):
+                self.assertTrue(when(**{**unchanged, name: {"changed": True}}))
 
 
 if __name__ == "__main__":

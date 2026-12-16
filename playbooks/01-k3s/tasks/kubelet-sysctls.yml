@@ -2,8 +2,8 @@
 # Writes or removes the kubelet drop-in for kubelet_allowed_unsafe_sysctls
 # (kubelet-sysctls.yml, standup.yml). Run tasks/kubelet-sysctls-check.yml on
 # every node first. These tasks never restart K3s: kubelet-sysctls.yml
-# restarts the nodes that need it, and in standup.yml the K3s install that
-# follows restarts every node.
+# restarts the nodes that need it, and standup.yml makes the K3s install that
+# follows restart a node where the file changed.
 #
 # The kubelet reads only *.conf files in kubelet.conf.d (--config-dir), in
 # name order. A list in a later file replaces the list of an earlier file,

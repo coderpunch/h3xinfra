@@ -3,12 +3,12 @@
 # needs `k3s secrets-encrypt enable` on the first server BEFORE the servers
 # restart with `secrets-encryption: true` (docs.k3s.io/cli/secrets-encrypt,
 # "Enable Secrets Encryption on an Existing Cluster"). The orchestration below
-# restarts every server, so this play fails closed: it passes only when k3s is
-# not installed on the first server (a new cluster), or when
-# `k3s secrets-encrypt status` succeeds and reports an encryption
-# configuration, or when `k3s secrets-encrypt enable` already wrote the
-# encryption configuration and the server has not restarted with
-# secrets-encryption yet (status fails, and the node has no
+# restarts each server whose files changed or that has no state file, so this
+# play fails closed: it passes only when k3s is not installed on the first
+# server (a new cluster), or when `k3s secrets-encrypt status` succeeds and
+# reports an encryption configuration, or when `k3s secrets-encrypt enable`
+# already wrote the encryption configuration and the server has not restarted
+# with secrets-encryption yet (status fails, and the node has no
 # k3s.io/encryption-config-hash annotation). Any other result (no configuration
 # file, k3s down, another error) stops the run before a server restarts.
 - name: Check the secrets encryption precondition
@@ -138,6 +138,7 @@
         mode: '0644'
         owner: root
         group: root
+      register: kubelet_shutdown_written
 
     # Reserve resources for the OS + kubelet so a runaway pod can't starve
     # the node into NotReady. Reservations are subtracted from Allocatable,
@@ -171,6 +172,7 @@
         mode: '0644'
         owner: root
         group: root
+      register: kubelet_reservations_written
 
     # Image GC thresholds. Kubelet's defaults (85/80) let unused images pile
     # up until the disk is 85% full, then only prune back down to 80% — on
@@ -189,6 +191,7 @@
         mode: '0644'
         owner: root
         group: root
+      register: kubelet_image_gc_written
 
     # Kubelet hardening, both opt-in (default false):
     #   kubelet_seccomp_default: containers without a seccomp profile get the
@@ -253,20 +256,38 @@
         mode: '0644'
         owner: root
         group: root
+      register: kubelet_hardening_written
       when: (kubelet_seccomp_default | default(false) | bool) or (kubelet_protect_kernel_defaults | default(false) | bool)
 
     - name: Remove kubelet hardening file when both options are off
       ansible.builtin.file:
         path: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/99-hardening.conf
         state: absent
+      register: kubelet_hardening_removed
       when: not (kubelet_seccomp_default | default(false) | bool) and not (kubelet_protect_kernel_defaults | default(false) | bool)
 
     # Unsafe sysctl allowlist (kubelet_allowed_unsafe_sysctls), the same file
-    # that kubelet-sysctls.yml writes. No restart here: the K3s install below
-    # restarts every node, so the kubelet loads the file then. A later run of
-    # kubelet-sysctls.yml finds the list loaded and restarts nothing.
+    # that kubelet-sysctls.yml writes. No restart here: after a change, the
+    # next task makes the K3s install below restart the node, so the kubelet
+    # loads the file then. A later run of kubelet-sysctls.yml finds the list
+    # loaded and restarts nothing.
     - name: Write the kubelet unsafe sysctl allowlist
       ansible.builtin.import_tasks: tasks/kubelet-sysctls.yml
+
+    # The kubelet reads the files in kubelet.conf.d only when K3s starts. The
+    # K3s install below restarts K3s on a node only when the K3s binary, the
+    # unit, the environment file, config.yaml or registries.yaml changed
+    # (k3s.orchestration 1.3.0). The kubelet files are not in that list. The
+    # install also restarts K3s on a node that does not have this state file.
+    - name: Remove the restart state of the K3s install when a kubelet file changed
+      ansible.builtin.file:
+        path: /etc/rancher/k3s/k3s-ansible-restart.state
+        state: absent
+      when: >-
+        kubelet_shutdown_written is changed or kubelet_reservations_written is changed
+        or kubelet_image_gc_written is changed
+        or kubelet_hardening_written is changed or kubelet_hardening_removed is changed
+        or kubelet_sysctls_written is changed or kubelet_sysctls_removed is changed
 
 # Skip files for the bundled K3s manifests (k3s_skip_manifests). It runs
 # before the first play that can restart K3s (registries.yml, kata-ci.yml and
@@ -294,7 +315,7 @@
   import_playbook: kata-ci.yml
 
 # K3s install. The next three plays copy the plays of playbooks/site.yml in
-# the k3s.orchestration collection (1.2.2): the same roles in the same order,
+# the k3s.orchestration collection (1.3.0): the same roles in the same order,
 # with the same become and gather_facts. Compare them with site.yml again
 # whenever the collection version changes. The server and agent plays use the
 # facts and service facts that the prereq role gathers in the first play.
@@ -307,13 +328,20 @@
     - role: k3s.orchestration.airgap
     - role: k3s.orchestration.raspberrypi
 
-# The k3s_server role restarts every server on every run. One server at a
-# time, and the first failure stops the run, so a bad configuration or K3s
-# release stops at one etcd member. Keep forks=1 (ansible.cfg) as a second
-# guard. The role's join check waits on each joining server until every
-# server has joined, so the first run of a new HA cluster needs
-# -e k3s_server_serial=0 (all servers in one batch, as in site.yml). To add a
-# server to a running cluster, limit the run to that server.
+# The k3s_server role restarts K3s on a server only when the K3s binary, the
+# unit, the environment file, config.yaml or registries.yaml changed after
+# its last restart by the role. It keeps their checksums in
+# /etc/rancher/k3s/k3s-ansible-restart.state and also restarts a server that
+# does not have this file (the first run with collection 1.3.0). One server
+# at a time, and the first failure stops the run, so a bad configuration or
+# K3s release stops at one etcd member. site.yml has the same serial variable
+# with the default '100%' (all servers in one batch); the default here is 1.
+# Keep forks=1 (ansible.cfg) as a second guard. The role's join check and its
+# etcd voter check count only the servers that the play started, so a new HA
+# cluster also installs one server at a time (not tested). The tests of the
+# collection install a new HA cluster with all servers in one batch, which
+# -e k3s_server_serial=0 does here. To add a server to a running cluster,
+# limit the run to that server.
 - name: Setup K3S server
   hosts: server
   gather_facts: false
@@ -347,6 +375,9 @@
       until: k3s_standup_readyz.rc == 0 and 'ok' in k3s_standup_readyz.stdout
       when: not ansible_check_mode
 
+# The k3s_agent role restarts K3s on an agent by the same rule. It also
+# restarts the agent when the first server restarted because its files
+# changed.
 - name: Setup K3S agent
   hosts: agent
   gather_facts: false

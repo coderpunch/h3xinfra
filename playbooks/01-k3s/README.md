@@ -17,28 +17,53 @@ uses the order of `playbooks/site.yml` in the collection:
 2. `k3s_server` on the control-plane nodes.
 3. `k3s_agent` on the agent nodes.
 
-These roles restart K3s on each node in each run.
+These roles restart K3s on a node only if one of these is true:
 
-- The control-plane nodes restart one at a time. If K3s runs on a
+- The K3s binary, the service file, the service environment file,
+  `config.yaml` or `registries.yaml` changed after the last restart by the
+  roles.
+- The node does not have `/etc/rancher/k3s/k3s-ansible-restart.state`. The
+  roles keep the checksums of the five files in this state file. A new node
+  does not have the file. A node that an older collection installed does not
+  have it before the first run with collection 1.3.0. Thus, that first run
+  restarts K3s on each node.
+- The node is an agent node, and the state file of the first control-plane
+  node is different from the copy that the agent node keeps. This is the case
+  after the first control-plane node restarted because its files changed. It
+  is also the case if the roles cannot read that state file when they run on
+  the agent node. For example, the file does not exist. Then the agent node
+  restarts again in the first run in which the roles can read the file.
+
+The kubelet files in `kubelet.conf.d` are not in the state file. When
+`standup.yml` changes one of them on a node, it deletes the state file of
+that node. Thus, the roles restart K3s on that node in the same run. To make
+the next run restart K3s on a node, delete the state file on that node.
+
+The run has these guards:
+
+- The control-plane nodes go one at a time. If K3s runs on a
   control-plane node, a peer check runs before the role. In this check, the
   API server on each other control-plane node must answer `/readyz`. This is
-  the peer check of `tasks/restart-k3s.yml`. After the role, the play waits
-  for the local `/readyz`.
-- The agent nodes restart one at a time.
+  the peer check of `tasks/restart-k3s.yml`. In the role, each etcd node must
+  be a voter (`EtcdIsVoter`) before the role completes. After the role, the
+  play waits for the local `/readyz`.
+- The agent nodes go one at a time.
 - The first failure stops the run before the next node.
 - Keep `--forks 1` (`ansible.cfg`) as a second guard.
 
-The join check of the role waits for each new control-plane node. It waits
-until all control-plane nodes of the inventory are in the cluster. Thus, a
-run with one node at a time cannot create a new HA cluster. It stops at the
-second control-plane node. For the first run of a new cluster, pass
-`-e k3s_server_serial=0`. This puts all control-plane nodes in one batch, as
-`site.yml` does. To add a control-plane node to a cluster that runs, limit
-the run to the new node (`--limit <server>`).
+The join check and the etcd voter check of the role count only the
+control-plane nodes that the play started. Thus, a run with one node at a
+time can also create a new HA cluster. There was no test of this procedure
+here. The tests of the collection create a new HA cluster with all
+control-plane nodes in one batch. `-e k3s_server_serial=0` puts all
+control-plane nodes in one batch, as the default of `site.yml` does. To add a
+control-plane node to a cluster that runs, limit the run to the new node
+(`--limit <server>`).
 
-The plays copy `site.yml` of collection 1.2.2. After the collection version
+The plays copy `site.yml` of collection 1.3.0. After the collection version
 changes, compare the plays with the new `site.yml`. Compare the roles, the
-order, `become` and `gather_facts`.
+order, `become`, `gather_facts` and `serial`. `site.yml` has the same
+`k3s_server_serial` variable with the default `100%`. The default here is 1.
 
 The server role writes `/etc/rancher/k3s/config.yaml` with mode 0644. This
 file holds the join tokens. `apiserver-config.yml` runs after the install. It
@@ -501,6 +526,11 @@ ansible-playbook playbooks/01-k3s/registries.yml
 `--check` shows the nodes that a real run restarts. `--diff` does not show
 the file content, because the task that writes the file uses `no_log` and
 `diff: false`.
+
+The state file of the K3s install has the checksum of `registries.yaml`
+(see [K3s Install](#k3s-install)). Thus, after a change of the file, the
+install in `standup.yml` restarts K3s one more time on each node where the
+file changed.
 
 ## Credential Rotation
 
