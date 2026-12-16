@@ -104,6 +104,12 @@
       "enabled": false
     },
     {
+      "description": "Hold the cloudnative-pg chart below 0.30.0. Chart 0.30.0 fails on the Ansible deploy path. playbooks/10-keycloak/tasks/cnpg-operator.yml upgrades the release with Helm --reuse-values. Helm then renders the new PodDisruptionBudget template of chart 0.30.0 with the values of the old chart. Those values have no podDisruptionBudget key, and the render stops with a nil pointer. CI does not find this fault, because no CI step upgrades a release with the values of the old chart. Remove this rule when the operator moves to Argo CD: Argo CD renders the chart with the chart defaults and the values in Git. No later rule sets allowedVersions for this chart",
+      "matchDatasources": ["helm"],
+      "matchPackageNames": ["cloudnative-pg"],
+      "allowedVersions": "<0.30.0"
+    },
+    {
       "description": "Redis for Mailu (image_versions.mailu_redis) stays on 8.2, an extended release with security fixes until 2030-09-01; the later minors (8.4 to 8.10) are standard releases with shorter support. Move to a newer line by hand",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["docker.io/library/redis"],

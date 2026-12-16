@@ -14,13 +14,13 @@ before the replacements or the reconciliation of the updated layer.
 
 ### Offline evidence and its limits
 
-The reviewed Envoy Gateway pin is `1.10.0`, upstream commit
-`02e9f89d1c1dc16b723de48fa3289dfa413a6e01`. Its
-[generated default proxy Deployment](https://github.com/envoyproxy/gateway/blob/02e9f89d1c1dc16b723de48fa3289dfa413a6e01/internal/infrastructure/kubernetes/proxy/testdata/deployments/default.yaml)
+The reviewed Envoy Gateway pin is `1.10.1`, upstream commit
+`e2c83b25ec870dfaec99f116ef971ddc08c8b075`. Its
+[generated default proxy Deployment](https://github.com/envoyproxy/gateway/blob/e2c83b25ec870dfaec99f116ef971ddc08c8b075/internal/infrastructure/kubernetes/proxy/testdata/deployments/default.yaml)
 contains `envoy` and `shutdown-manager`. Both run as non-root with UID/GID
 65532. Both have privilege escalation disabled, all capabilities dropped and
 RuntimeDefault seccomp. There are no default init containers. The
-[generator applies these security defaults independently of resource overrides](https://github.com/envoyproxy/gateway/blob/02e9f89d1c1dc16b723de48fa3289dfa413a6e01/internal/infrastructure/kubernetes/proxy/resource.go#L512-L553).
+[generator applies these security defaults independently of resource overrides](https://github.com/envoyproxy/gateway/blob/e2c83b25ec870dfaec99f116ef971ddc08c8b075/internal/infrastructure/kubernetes/proxy/resource.go#L512-L553).
 The Deployment overrides of the local EnvoyProxy change only replicas,
 resources and affinity. They include a resources-only StrategicMerge patch for
 shutdown-manager.
