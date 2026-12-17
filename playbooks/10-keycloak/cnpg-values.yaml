@@ -10,10 +10,10 @@ resources:
 config:
   data:
     # The operator restarts the instances of each database cluster, for
-    # example after an operator update. After the last instance restart of
-    # one cluster, it waits 300 seconds before it restarts an instance of an
-    # other cluster. Thus, Keycloak and Open WebUI do not lose their
-    # databases in the same minute. The value must be a string. The operator
-    # reads it only at start. The chart restarts the operator when this data
-    # changes (pod annotation checksum/config).
+    # example after an operator update. It waits 300 seconds after the start
+    # of the last instance restart of one cluster before it restarts an
+    # instance of another cluster. Thus, Keycloak and Open WebUI do not lose
+    # their databases in the same minute. The value must be a string. The
+    # operator reads it only at start. The chart restarts the operator when
+    # this data changes (pod annotation checksum/config).
     CLUSTERS_ROLLOUT_DELAY: "300"

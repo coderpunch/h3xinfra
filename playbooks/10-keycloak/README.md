@@ -35,9 +35,9 @@ run. Keycloak and Open WebUI share the operator. The Keycloak teardown keeps it.
 `cnpg-values.yaml` sets `config.data.CLUSTERS_ROLLOUT_DELAY: "300"`. An
 operator update restarts the instances of both database clusters. With this
 value, the operator starts the restarts of the second cluster 300 seconds
-after the last restart of the first cluster. Thus, Keycloak and Open WebUI do
-not lose their databases at the same time. The operator reads this value only
-when it starts
+after the start of the last restart of the first cluster. Thus, Keycloak and
+Open WebUI do not lose their databases at the same time. The operator reads
+this value only when it starts
 ([CloudNativePG 1.30 operator configuration](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/docs/src/operator_conf.md)).
 The chart puts a checksum of its ConfigMap on the operator pods. Thus, a
 change of `config.data` restarts the operator. The restart does not restart
@@ -158,14 +158,15 @@ The pod of the Job copies the pod specification of the StatefulSet. It gets
 the same resources, the same scheduling rules and no ServiceAccount token.
 The required pod anti-affinity keeps it off the nodes of the Keycloak pods.
 Thus, the Job needs a third schedulable node. The 300-second limit is on the
-pod, and the kubelet applies it only after the pod starts on a node. If no
-node can take the pod, the pod stays `Pending` and the update does not
-start. The check reads only the configuration and the files of the image.
-It makes no network connection. The chart network policy selects the pods
-with `app: keycloak`, not this pod. The pod needs no new rule. The layer
-creates no ResourceQuota and no LimitRange. If you add a quota to the
-namespace, it must allow one more pod with the Keycloak resources. The
-operator Role already allows `batch/jobs` and the list of pods.
+pod. It starts when the kubelet accepts the pod, so the pull of the old and
+the new image is part of the 300 seconds. If no node can take the pod, the
+pod stays `Pending` and the update does not start. The check reads only the
+configuration and the files of the image. It makes no network connection.
+The chart network policy selects the pods with `app: keycloak`, not this pod.
+The pod needs no new rule. The layer creates no ResourceQuota and no
+LimitRange. If you add a quota to the namespace, it must allow one more pod
+with the Keycloak resources. The operator Role already allows `batch/jobs`
+and the list of pods.
 
 ### Teardown (`ansible-playbook playbooks/10-keycloak/teardown.yml -e confirm_destroy=yes-destroy-data`)
 
