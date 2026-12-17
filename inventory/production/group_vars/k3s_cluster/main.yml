@@ -22,6 +22,12 @@ server_config_yaml: |
   # `k3s secrets-encrypt enable` on the first server before you deploy this
   # line. If you do not, 01-k3s/standup.yml stops before it restarts a server.
   secrets-encryption: true
+  # etcd snapshots on each control-plane node at 04:30 and 16:30 UTC. The K3s
+  # default is 00:00 and 12:00. K3s uses the time zone of the node, and the
+  # nodes use UTC. The snapshot at 04:30 is the restore point before the
+  # deploy hours (05:00-07:00 UTC). A change of this line restarts K3s on each
+  # node (playbooks/01-k3s/README.md, "etcd Snapshots").
+  etcd-snapshot-schedule-cron: "30 4,16 * * *"
   {{ ('agent-token: ' ~ (k3s_agent_token | to_json)) if k3s_agent_token is defined else '' }}
   node-taint:
   - "CriticalAddonsOnly=true:NoSchedule"      

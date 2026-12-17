@@ -1,0 +1,22 @@
+---
+# The stop switch and the manual sync on the K3s servers:
+# /usr/local/sbin/h3x-freeze, h3x-unfreeze and h3x-sync. The scripts use the
+# local `k3s kubectl` (the K3s admin credential, for root only). Thus, they
+# need only the API server. standup.yml imports this playbook. To install
+# only the scripts, run this playbook alone. It does not restart K3s.
+- name: Install the stop switch and the manual sync scripts
+  hosts: server
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Install the scripts
+      ansible.builtin.copy:
+        src: "files/{{ item }}"
+        dest: "/usr/local/sbin/{{ item }}"
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - h3x-freeze
+        - h3x-unfreeze
+        - h3x-sync

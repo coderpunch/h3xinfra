@@ -393,3 +393,7 @@
 # gate for authentication, admission and audit changes. No CNI is required yet.
 - name: Configure kube-apiserver settings
   import_playbook: apiserver-config.yml
+
+# h3x-freeze, h3x-unfreeze and h3x-sync on the control-plane nodes. No restart.
+- name: Install the stop switch and the manual sync scripts
+  import_playbook: server-scripts.yml

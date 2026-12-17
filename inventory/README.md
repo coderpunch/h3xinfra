@@ -6,7 +6,7 @@ private repository. The submodule inventory is not a second production input.
 
 | Path under `production/` | Owns |
 | --- | --- |
-| `hosts.yml` | The `server` and `agent` groups, SSH connections and the local virtual host `k8s` |
+| `hosts.yml` | The `server` and `agent` groups, SSH connections, the apt upgrade time of each node (`apt_upgrade_time`) and the local virtual host `k8s` |
 | `group_vars/all/main.yml`, `network.yml` | Shared settings and networks |
 | `group_vars/all/versions.yml` | Central chart and image pins |
 | `group_vars/all/secrets.yml` | Shared Vault-encrypted values |
