@@ -1,8 +1,24 @@
 ---
-# Security updates come from unattended-upgrades on every node. Import this
+# Package updates come from unattended-upgrades on every node. Import this
 # file after tasks/needrestart.yml: an apt run can start needrestart, and the
-# guard keeps it from restarting K3s. Package selection stays with the
-# distribution defaults in 50unattended-upgrades.
+# guard keeps it from restarting K3s. The origins are the distribution
+# defaults in 50unattended-upgrades (the release and security pockets) plus
+# the updates pocket from 52h3xinfra-unattended-upgrades.
+
+# Each node starts its unattended upgrade at a fixed time of its own. Thus, a
+# package that restarts a service (for example open-iscsi) does not restart
+# it on all nodes in the same minute. The value is a UTC time "HH:MM" in
+# quotes: YAML reads 10:30 without quotes as a number (630).
+- name: Check the apt upgrade time of the node
+  ansible.builtin.assert:
+    that:
+      - apt_upgrade_time is defined
+      - apt_upgrade_time is string
+      - apt_upgrade_time is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    fail_msg: >-
+      Set apt_upgrade_time for {{ inventory_hostname }} in the inventory to a
+      UTC time in quotes, in the form "HH:MM" (for example "07:30").
+
 - name: Install unattended-upgrades
   ansible.builtin.apt:
     name: unattended-upgrades
@@ -26,11 +42,41 @@
     mode: "0644"
     validate: /usr/bin/apt-config -c %s dump
 
+- name: Create the drop-in directory of the apt upgrade timer
+  ansible.builtin.file:
+    path: /etc/systemd/system/apt-daily-upgrade.timer.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# The empty OnCalendar= removes the vendor value (6:00). The vendor
+# RandomizedDelaySec=60m is longer than the 30 minutes between two nodes, so
+# the drop-in sets it to 0.
+- name: Set the fixed apt upgrade time of the node
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/apt-daily-upgrade.timer.d/h3x.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by h3xinfra 00-prep (apt_upgrade_time).
+      [Timer]
+      OnCalendar=
+      OnCalendar=*-*-* {{ apt_upgrade_time }} UTC
+      RandomizedDelaySec=0
+  register: apt_upgrade_timer_dropin
+
+# The daemon-reload gives the running timer the new time. systemd calculates
+# the next time from the last run. Thus, the timer can start
+# apt-daily-upgrade.service at once after the first change. apt then installs
+# packages only if no unattended upgrade ran on that day (UTC).
 - name: Enable the apt timers that start unattended-upgrades
   ansible.builtin.systemd_service:
     name: "{{ item }}"
     enabled: true
     state: started
+    daemon_reload: "{{ apt_upgrade_timer_dropin.changed }}"
   loop:
     - apt-daily.timer
     - apt-daily-upgrade.timer

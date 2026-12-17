@@ -51,7 +51,7 @@ class TaskTests(unittest.TestCase):
         self.assertIs(timers["ansible.builtin.systemd_service"]["enabled"], True)
 
     def test_no_upgrade_reboot_or_restart_actions(self):
-        modules = {"ansible.builtin.apt", "ansible.builtin.copy", "ansible.builtin.file",
+        modules = {"ansible.builtin.apt", "ansible.builtin.assert", "ansible.builtin.copy", "ansible.builtin.file",
                    "ansible.builtin.systemd_service"}
         for task in self.tasks:
             with self.subTest(task=task["name"]):
@@ -92,7 +92,8 @@ class TaskTests(unittest.TestCase):
 
     def test_patch_state_timer_writes_to_the_textfile_collector(self):
         names = [task["name"] for task in self.tasks]
-        directory = next(task["ansible.builtin.file"] for task in self.tasks if "ansible.builtin.file" in task)
+        directory = next(task["ansible.builtin.file"] for task in self.tasks
+                         if task.get("ansible.builtin.file", {}).get("path") == TEXTFILE_DIR)
         self.assertEqual(directory["path"], TEXTFILE_DIR)
         self.assertEqual(directory["state"], "directory")
         # The directory exists before the timer can start the script.
@@ -186,6 +187,15 @@ class AptConfigTests(unittest.TestCase):
 
     def test_unattended_upgrades_never_reboots(self):
         self.assertIn('Unattended-Upgrade::Automatic-Reboot "false";', self.dump("52h3xinfra-unattended-upgrades"))
+
+    def test_updates_pocket_is_allowed(self):
+        # The list adds to the origins of 50unattended-upgrades.
+        origins = [line for line in self.dump("52h3xinfra-unattended-upgrades")
+                   if line.startswith("Unattended-Upgrade::Allowed-Origins::")]
+        self.assertIn('Unattended-Upgrade::Allowed-Origins:: "${distro_id}:${distro_codename}-updates";', origins)
+        for pocket in ("proposed", "backports"):
+            with self.subTest(pocket=pocket):
+                self.assertFalse([line for line in origins if pocket in line])
 
 
 if __name__ == "__main__":

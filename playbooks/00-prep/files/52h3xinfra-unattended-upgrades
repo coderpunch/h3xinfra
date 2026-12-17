@@ -2,3 +2,8 @@
 // Kured owns node reboots: it drains the node and reboots one node at a time
 // when /var/run/reboot-required exists. unattended-upgrades must not reboot.
 Unattended-Upgrade::Automatic-Reboot "false";
+// Also install the bug-fix updates of the release. This list adds to the
+// Allowed-Origins of 50unattended-upgrades (release and security pockets).
+Unattended-Upgrade::Allowed-Origins {
+	"${distro_id}:${distro_codename}-updates";
+};
