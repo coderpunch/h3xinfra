@@ -101,8 +101,11 @@ class ScriptRun(unittest.TestCase):
         path.chmod(0o755)
 
     def run_script(self, name, *args, **answers):
-        env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
-               "STUB_LOGGER": str(self.tmp / "journal"), "SUDO_USER": "ansible"}
+        # Keep the environment of the test run: the stub k3s runs this
+        # Python, and a Python from actions/setup-python needs LD_LIBRARY_PATH.
+        env = {key: value for key, value in os.environ.items() if not key.startswith("STUB_")}
+        env.update({"PATH": f"{self.bin}:{os.environ['PATH']}", "STUB_LOG": str(self.log),
+                    "STUB_LOGGER": str(self.tmp / "journal"), "SUDO_USER": "ansible"})
         env.update({f"STUB_{key}": str(value) for key, value in answers.items()})
         return subprocess.run(["sh", str(LAYER / "files" / name), *args], env=env,
                               capture_output=True, text=True, timeout=30)
