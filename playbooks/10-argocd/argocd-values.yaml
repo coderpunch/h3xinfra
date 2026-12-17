@@ -11,6 +11,13 @@ global:
   networkPolicy:
     # Enable policies per component so the server's allow-all policy stays off.
     create: false
+    # The metrics ports of the controller, the repo-server and the
+    # ApplicationSet controller admit only the namespace of Prometheus. The
+    # chart default {} admits each namespace. standup.yml admits the same
+    # namespace to the metrics port of the server.
+    metricsNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
 configs:
   cm:
     admin.enabled: false
@@ -30,6 +37,11 @@ configs:
     # Envoy terminates TLS; the server is ClusterIP-only and ingress is
     # restricted to Gateway pods. OIDC provider TLS verification stays on.
     server.insecure: true
+    # The controller exports argocd_app_condition only for the condition
+    # types in this list. The update alerts of the monitoring stack read
+    # SyncError and InvalidSpecError; ComparisonError explains the sync
+    # status Unknown.
+    controller.metrics.application.conditions: SyncError,InvalidSpecError,ComparisonError
   rbac:
     policy.default: ""
     scopes: '[groups]'
@@ -46,6 +58,16 @@ controller:
     rules: []
   networkPolicy:
     create: true
+  # Metrics Service and ServiceMonitor of each component. Prometheus loads a
+  # ServiceMonitor from each namespace. The Application metrics
+  # (argocd_app_info, argocd_app_condition) come from the controller.
+  # Bootstrap note: the ServiceMonitor CRD comes from the 22-monitoring
+  # layer. On a from-scratch standup, run this layer again after
+  # 22-monitoring. Until then the chart renders no ServiceMonitor.
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
   # The controller lists all watched kinds at start and every 10 minutes. Each
   # sync operation also loads the OpenAPI schema of the cluster. Many syncs at
   # the same time can thus use more than 1 GiB for some seconds. GOMEMLIMIT
@@ -72,12 +94,20 @@ server:
     enabled: false
   networkPolicy:
     create: false
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
   resources:
     requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 32Mi}
     limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi}
 repoServer:
   networkPolicy:
     create: true
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
   resources:
     requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi}
     limits: {cpu: "2", memory: 1Gi, ephemeral-storage: 2Gi}
@@ -86,8 +116,14 @@ repoServer:
       requests: {cpu: 10m, memory: 32Mi, ephemeral-storage: 32Mi}
       limits: {cpu: 100m, memory: 128Mi, ephemeral-storage: 256Mi}
 applicationSet:
+  # With metrics on, the chart also renders the NetworkPolicy of the
+  # ApplicationSet controller (metrics port only).
   networkPolicy:
     create: true
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
   resources:
     requests: {cpu: 50m, memory: 128Mi, ephemeral-storage: 32Mi}
     limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi}

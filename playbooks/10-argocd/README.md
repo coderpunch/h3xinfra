@@ -216,8 +216,7 @@ router does not change the source address of clients.
 The chart has an allow-all NetworkPolicy for the server. This policy is disabled. The release supplies
 a replacement policy that allows only the Gateway. Other components use upstream ingress
 policies and a namespace-wide default-deny ingress policy. Egress stays unrestricted
-for DNS, Keycloak HTTPS, Git/Helm sources and Kubernetes APIs. Upstream component
-policies allow cluster-internal metrics access. Service IPs prefer dual stack.
+for DNS, Keycloak HTTPS, Git/Helm sources and Kubernetes APIs. Service IPs prefer dual stack.
 
 This installation has a single replica with limits for CPU, memory and temporary
 storage. The limits include init containers and the Redis credential hook.
@@ -236,6 +235,33 @@ configuration.
 
 Before removal, make a secure backup of this durable state. Also protect the backups of the cluster datastore.
 Keep the desired application definitions in Git. Provision repository credentials separately.
+
+## Metrics
+
+The application controller, the server, the repo-server and the
+ApplicationSet controller each have a metrics Service and a ServiceMonitor.
+The chart renders the ServiceMonitors only when the cluster serves the API
+`monitoring.coreos.com/v1` (kube-prometheus-stack). The metrics port of each
+component admits only the namespace `monitoring`:
+
+- The chart policies of the controller, the repo-server and the
+  ApplicationSet controller use `global.networkPolicy.metricsNamespaceSelector`.
+  With metrics on, the chart also renders the policy of the ApplicationSet
+  controller.
+- The release supplies the policy `<prefix>-main-server-metrics` for the
+  server.
+
+Bootstrap note: the ServiceMonitor CRD comes from the `22-monitoring` layer,
+and the standup applies that layer after this layer. On a standup from bare
+nodes, this layer thus makes no ServiceMonitor. Run this layer again after
+`22-monitoring`.
+
+The controller exports `argocd_app_info` for each Application. The parameter
+`controller.metrics.application.conditions` (`argocd-cmd-params-cm`) lists
+`SyncError`, `InvalidSpecError` and `ComparisonError`. The controller exports
+`argocd_app_condition` only for these condition types. The alerts of the
+monitoring stack use both metrics. A change of the parameter restarts the
+Argo CD pods.
 
 ## Removal and recovery
 

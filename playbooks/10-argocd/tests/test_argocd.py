@@ -58,8 +58,11 @@ class ArgoCDTests(unittest.TestCase):
         config["oidc"]["issuer"] = "https://keycloak.app.example.com/realms/h3xinfra"
         cls.config = config
         cls.helm_task = playbook_task("Deploy Argo CD via Helm")
+        # The cluster serves the ServiceMonitor API (kube-prometheus-stack).
+        # The chart renders the ServiceMonitors only when the API exists.
         result = subprocess.run([
             "helm", "template", "h3xinfra-argocd-main", chart, "--namespace", "argocd",
+            "--api-versions", "monitoring.coreos.com/v1",
             "-f", str(LAYER / "argocd-values.yaml"), "-f", "-",
         ], input=yaml.safe_dump(resolve(cls.helm_task["kubernetes.core.helm"]["values"], config)),
             check=True, capture_output=True, text=True, timeout=120)
@@ -150,11 +153,46 @@ class ArgoCDTests(unittest.TestCase):
         policies = [doc for doc in self.docs if doc["kind"] == "NetworkPolicy"
                     and all(labels.get(k) == v for k, v in doc["spec"]["podSelector"].get("matchLabels", {}).items())]
         rules = [rule for policy in policies for rule in policy["spec"].get("ingress", [])]
-        self.assertEqual(len(rules), 1, "An additive allow-all policy would bypass Gateway isolation")
-        self.assertEqual(rules[0]["ports"], [{"protocol": "TCP", "port": 8080}])
-        peer = rules[0]["from"][0]
+        # The Gateway on the HTTP port, and Prometheus on the metrics port.
+        self.assertEqual(len(rules), 2, "An additive allow-all policy would bypass Gateway isolation")
+        gateway = next(rule for rule in rules if rule["ports"] == [{"protocol": "TCP", "port": 8080}])
+        peer = gateway["from"][0]
         self.assertEqual(peer["namespaceSelector"]["matchLabels"], {"kubernetes.io/metadata.name": "envoy-gateway-system"})
         self.assertEqual(peer["podSelector"]["matchLabels"]["gateway.envoyproxy.io/owning-gateway-name"], "h3xinfra-gateway-pre-shared")
+        metrics = next(rule for rule in rules if rule is not gateway)
+        self.assertEqual(metrics, {"from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}}}],
+                                   "ports": [{"protocol": "TCP", "port": "metrics"}]})
+        ports = {port["name"]: port["containerPort"] for port in server["spec"]["template"]["spec"]["containers"][0]["ports"]}
+        self.assertEqual(ports["metrics"], 8083)
+
+    def test_prometheus_scrapes_each_component_from_the_monitoring_namespace_only(self):
+        components = ("application-controller", "server", "repo-server", "applicationset-controller")
+        monitors = {doc["metadata"]["name"]: doc for doc in self.docs if doc["kind"] == "ServiceMonitor"}
+        self.assertEqual(set(monitors), {f"h3xinfra-argocd-main-{name}" for name in components})
+        services = {doc["metadata"]["name"] for doc in self.docs if doc["kind"] == "Service"}
+        for name in components:
+            with self.subTest(component=name):
+                self.assertIn(f"h3xinfra-argocd-main-{name}-metrics", services)
+                self.assertEqual(monitors[f"h3xinfra-argocd-main-{name}"]["metadata"]["namespace"], "argocd")
+        # The chart policies of the other components admit the metrics port
+        # from the monitoring namespace only, and nothing else from outside.
+        monitoring = {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "monitoring"}}}
+        for name in ("application-controller", "repo-server", "applicationset-controller"):
+            with self.subTest(policy=name):
+                policy = self.resource("NetworkPolicy", f"h3xinfra-argocd-main-{name}")
+                outside = [rule for rule in policy["spec"]["ingress"]
+                           if any("namespaceSelector" in peer for peer in rule.get("from", [{}]))
+                           or not rule.get("from")]
+                self.assertEqual(outside, [{"from": [monitoring], "ports": [{"port": "metrics"}]}])
+
+    def test_controller_exports_the_application_conditions(self):
+        params = self.resource("ConfigMap", "argocd-cmd-params-cm")["data"]
+        self.assertEqual(params["controller.metrics.application.conditions"],
+                         "SyncError,InvalidSpecError,ComparisonError")
+        controller = self.resource("StatefulSet", "h3xinfra-argocd-main-application-controller")
+        env = {e["name"]: e.get("valueFrom", {}).get("configMapKeyRef") for e in controller["spec"]["template"]["spec"]["containers"][0]["env"]}
+        self.assertEqual(env["ARGOCD_APPLICATION_CONTROLLER_METRICS_APPLICATION_CONDITIONS"],
+                         {"name": "argocd-cmd-params-cm", "key": "controller.metrics.application.conditions", "optional": True})
 
     def test_redis_runs_the_pinned_tag_from_the_chart_repository(self):
         redis = self.resource("Deployment", "h3xinfra-argocd-main-redis")

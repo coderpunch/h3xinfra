@@ -150,6 +150,28 @@
                     ports:
                       - protocol: TCP
                         port: 8080
+            # Prometheus scrapes the metrics port of the server. The chart
+            # policies of the other components admit the same namespace
+            # (global.networkPolicy.metricsNamespaceSelector).
+            - apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata:
+                name: "{{ argocd.release_name_prefix }}-main-server-metrics"
+                namespace: "{{ argocd.namespace }}"
+              spec:
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: argocd-server
+                    app.kubernetes.io/instance: "{{ argocd.release_name_prefix }}-main"
+                policyTypes: [Ingress]
+                ingress:
+                  - from:
+                      - namespaceSelector:
+                          matchLabels:
+                            kubernetes.io/metadata.name: monitoring
+                    ports:
+                      - protocol: TCP
+                        port: metrics
         state: present
         wait: true
         # Includes CRDs, the Redis credential hook and initial image pulls.
