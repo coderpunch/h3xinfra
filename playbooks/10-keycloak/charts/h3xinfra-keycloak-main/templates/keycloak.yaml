@@ -28,6 +28,15 @@ spec:
   automountServiceAccountToken: false
   image: {{ printf "%s:%s" .Values.image.repository (required "image.tag is required" .Values.image.tag | toString) | quote }}
   startOptimized: false
+  update:
+    # Before a change of the image, the arguments or the environment, the
+    # operator runs the Job <name>-update-job. The Job runs
+    # `kc.sh update-compatibility` with the old and the new image. A patch
+    # release of the same major.minor line gives a rolling update with no
+    # downtime. A minor or major release, or a failed Job, gives a recreate
+    # update: the operator stops all pods first (the default strategy
+    # RecreateOnImageChange does this for each image change).
+    strategy: Auto
   hostname:
     # Public hostname Keycloak advertises for the issuer and redirect
     # URIs. TLS is terminated at the Envoy Gateway, so Keycloak speaks

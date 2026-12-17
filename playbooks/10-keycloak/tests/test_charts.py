@@ -88,6 +88,15 @@ class KeycloakChartsTests(unittest.TestCase):
                         if doc and doc.get("kind") == "Keycloak")
         self.assertIs(keycloak["spec"]["automountServiceAccountToken"], False)
 
+    def test_operator_checks_each_update_for_a_rolling_update(self):
+        result = render("main", VALUES["main"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        keycloak = next(doc for doc in yaml.safe_load_all(result.stdout)
+                        if doc and doc.get("kind") == "Keycloak")
+        # No revision, labels or scheduling: the check Job copies the pod
+        # spec of the Keycloak StatefulSet.
+        self.assertEqual(keycloak["spec"]["update"], {"strategy": "Auto"})
+
     def test_image_tags_must_be_supplied(self):
         for chart, prefix, kind, field in [
             ("pre", "postgres.", "Cluster", "imageName"),
