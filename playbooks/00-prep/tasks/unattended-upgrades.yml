@@ -33,7 +33,7 @@
     mode: "0644"
     validate: /usr/bin/apt-config -c %s dump
 
-- name: Leave node reboots to Kured
+- name: Configure unattended-upgrades (no reboot, updates pocket, no Pi firmware)
   ansible.builtin.copy:
     src: 52h3xinfra-unattended-upgrades
     dest: /etc/apt/apt.conf.d/52h3xinfra-unattended-upgrades
@@ -67,7 +67,7 @@
       RandomizedDelaySec=0
   register: apt_upgrade_timer_dropin
 
-# The daemon-reload gives the running timer the new time. systemd calculates
+# The daemon-reload gives the active timer the new time. systemd calculates
 # the next time from the last run. Thus, the timer can start
 # apt-daily-upgrade.service at once after the first change. apt then installs
 # packages only if no unattended upgrade ran on that day (UTC).

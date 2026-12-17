@@ -197,6 +197,11 @@ class AptConfigTests(unittest.TestCase):
             with self.subTest(pocket=pocket):
                 self.assertFalse([line for line in origins if pocket in line])
 
+    def test_pi_bootloader_is_not_installed_unattended(self):
+        # A new rpi-eeprom writes the bootloader at the next kured reboot.
+        self.assertIn('Unattended-Upgrade::Package-Blacklist:: "rpi-eeprom";',
+                      self.dump("52h3xinfra-unattended-upgrades"))
+
 
 if __name__ == "__main__":
     unittest.main()

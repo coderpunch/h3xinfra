@@ -11,9 +11,12 @@ For development tools and the container configuration, see the
 
 Unattended upgrades install the updates of the security pocket and of the
 updates pocket (`<release>-security` and `<release>-updates`). The
-distribution file `50unattended-upgrades` has the security pocket. `00-prep`
-adds the updates pocket in `52h3xinfra-unattended-upgrades`. To install all
-package updates on the cluster nodes now, run this command:
+distribution file `50unattended-upgrades` has the release pocket and the
+security pockets. `00-prep` adds the updates pocket in
+`52h3xinfra-unattended-upgrades`. That file also keeps the Raspberry Pi
+bootloader package `rpi-eeprom` out of the unattended upgrades. A person
+installs a new bootloader, the same as a BIOS. To install all package updates
+on the cluster nodes now, run this command:
 
 ```bash
 ansible k3s_cluster -b -m ansible.builtin.apt -a 'update_cache=true upgrade=safe'
@@ -38,8 +41,8 @@ RandomizedDelaySec=0
 - The agent nodes go first and the control-plane (etcd) nodes go last. A
   package that restarts a service (for example `open-iscsi`) then does not
   restart it on all nodes in the same minute.
-- After the first change, the timer can start `apt-daily-upgrade.service` at
-  once, because systemd calculates the next time from the last run. apt
+- After the first change, the timer can start `apt-daily-upgrade.service`
+  immediately, because systemd calculates the next time from the last run. apt
   installs packages only if no unattended upgrade ran on that day (UTC).
 
 To see the next time on a node, run `systemctl list-timers apt-daily-upgrade.timer`.

@@ -157,6 +157,12 @@ class FreezeTests(ScriptRun):
         self.assertIn("h3xsrv02  Ready,SchedulingDisabled", result.stdout)
         self.assertNotIn("h3xpi04", result.stdout)
 
+    def test_freeze_reports_nodes_it_cannot_read(self):
+        result = self.run_script("h3x-freeze", "x", NODES_RC=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ERROR: the nodes are not read", result.stdout)
+        self.assertNotIn("none", result.stdout.split("Cordoned nodes:")[1])
+
     def test_root_only(self):
         for name in SCRIPTS:
             with self.subTest(script=name):
@@ -186,6 +192,12 @@ class UnfreezeTests(ScriptRun):
         result = self.run_script("h3x-unfreeze")
         self.assertEqual(result.returncode, 0)
         self.assertFalse([c for c in self.calls() if "annotate" in c])
+
+    def test_unfreeze_reports_nodes_it_cannot_read(self):
+        result = self.run_script("h3x-unfreeze", LOCK_OUT=MANUAL, NODES_RC=1)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ERROR: the nodes are not read", result.stdout)
+        self.assertNotIn("none", result.stdout.split("Cordoned nodes:")[1])
 
     def test_unfreeze_does_not_remove_a_lock_that_it_cannot_read(self):
         result = self.run_script("h3x-unfreeze", LOCK_RC=1, SCALE_STATEFULSET_RC=1)

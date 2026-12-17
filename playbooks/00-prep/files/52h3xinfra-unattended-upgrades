@@ -7,3 +7,9 @@ Unattended-Upgrade::Automatic-Reboot "false";
 Unattended-Upgrade::Allowed-Origins {
 	"${distro_id}:${distro_codename}-updates";
 };
+// The updates pocket also has the Raspberry Pi bootloader (rpi-eeprom).
+// rpi-eeprom-update.service writes a new bootloader to the EEPROM at the next
+// boot. A person installs it, the same as the BIOS of the other nodes.
+Unattended-Upgrade::Package-Blacklist {
+	"rpi-eeprom";
+};

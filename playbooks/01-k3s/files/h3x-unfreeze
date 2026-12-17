@@ -37,5 +37,10 @@ fi
 # Uncordon a node by hand only when no Job and no reboot is in work on it.
 # A cordoned node closes the K3s gate and the two health checks.
 echo "Cordoned nodes:"
-k get nodes --no-headers | grep SchedulingDisabled || echo "none"
+if nodes=$(k get nodes --no-headers); then
+  echo "$nodes" | grep SchedulingDisabled || echo "none"
+else
+  echo "ERROR: the nodes are not read"
+  rc=1
+fi
 exit "$rc"
