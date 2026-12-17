@@ -71,6 +71,35 @@ sets the mode to 0600 without a restart. To deploy only this change, run
 `apiserver-config.yml`. See
 [Apiserver configuration and staged rollout](#apiserver-configuration-and-staged-rollout).
 
+# etcd Snapshots
+
+K3s makes an etcd snapshot on each control-plane node at the times of
+`etcd-snapshot-schedule-cron` in `server_config_yaml`
+(`group_vars/k3s_cluster`). It keeps 5 snapshots in
+`/var/lib/rancher/k3s/server/db/snapshots`. The inventory sets 04:30 and
+16:30 UTC:
+
+```yaml
+server_config_yaml: |
+  etcd-snapshot-schedule-cron: "30 4,16 * * *"
+```
+
+- K3s uses the time zone of the node. The nodes use UTC.
+- The K3s default is `0 */12 * * *` (00:00 and 12:00). The snapshot at 04:30
+  is the restore point before the deploy hours (05:00-07:00 UTC). At 05:00,
+  it is 30 minutes old. A snapshot at 00:00 is 5 hours old at 05:00.
+- K3s reads the value only at start. The server role writes it to
+  `/etc/rancher/k3s/config.yaml`. Thus, a change of the value restarts K3s
+  on each control-plane node, one node at a time. Then the agent nodes also
+  restart, one node at a time, because the state file of the first
+  control-plane node changed (see [K3s Install](#k3s-install)). Run
+  `standup.yml` with `--forks 1`.
+- To make a snapshot by hand, use a name that starts with `on-demand-`:
+  `k3s etcd-snapshot save --name on-demand-<reason>`. K3s adds the node name
+  and a timestamp to the name. The off-node copy (a separate layer) copies
+  only the snapshots whose names start with `etcd-snapshot-` (the scheduled
+  snapshots) or `on-demand-`.
+
 # Skip Files for Bundled Manifests
 
 At each start, K3s writes its packaged manifests to
@@ -134,7 +163,10 @@ This fix worked one time (K3s v1.37.2):
 1. Choose one control-plane node where K3s runs and where K3s started after
    the token change. Do all steps on that node as root.
 2. Take an etcd snapshot:
-   `k3s etcd-snapshot save --name pre-bootstrap-refresh-$(date -u +%Y%m%dT%H%M%SZ)`.
+   `k3s etcd-snapshot save --name on-demand-pre-bootstrap-refresh-$(date -u +%Y%m%dT%H%M%SZ)`.
+   The name starts with `on-demand-` because the off-node copy copies only
+   the snapshots whose names start with `etcd-snapshot-` or `on-demand-`
+   (see [etcd Snapshots](#etcd-snapshots)).
 3. Send the K3s token rotation request one time, with the current password
    of the `server` user as the new token. The token does not change, and K3s
    saves its bootstrap files to the datastore again. These are the details of
@@ -239,6 +271,43 @@ The watchdog never starts a stopped K3s service. Keep the state during
 maintenance to keep the recovery budget intact. This watchdog does not fence
 storage. It also does not prove that API heartbeats and workload
 reconciliation advance.
+
+# Stop Switch and Manual Sync
+
+`server-scripts.yml` installs three scripts in `/usr/local/sbin` on each
+control-plane node (owner root, mode 0755). `standup.yml` imports it. To
+install only the scripts, run `server-scripts.yml` alone. It does not restart
+K3s. The scripts use the local `k3s kubectl` with the K3s admin credential.
+Thus, they need only the API server. They do not need Keycloak, the Gateway,
+MetalLB, Argo CD or CI. Run them as root, also from a phone:
+
+```sh
+ssh ansible@<control-plane node> sudo h3x-freeze "reason"
+```
+
+| Script | Effect |
+| --- | --- |
+| `h3x-freeze "reason"` | Scales the Argo CD application controller and the system-upgrade-controller to 0. Locks kured with the holder `manual` when no node holds the lock. Prints the node upgrade Jobs and the cordoned nodes. Writes the reason to the journal (`journalctl -t h3x-freeze`). |
+| `h3x-unfreeze` | Scales the two controllers back to 1. Removes the kured lock only when its holder is `manual`. Prints the cordoned nodes. |
+| `h3x-sync <application>` | Starts a sync of one Argo CD Application. It writes the sync operation into the Application, with prune on and the `syncOptions` of the Application. It stops when an operation is in work. |
+
+- The scripts have no `set -e`. Each step runs also when the step before it
+  fails, for example when a chart renames the StatefulSet. A failed step
+  prints a line that starts with `ERROR:`. The exit code is then 1.
+- `h3x-freeze` never overwrites the kured lock of a node. kured uncordons a
+  node after its reboot only when the node still holds the lock. When a node
+  holds the lock, run `h3x-freeze` again when that node is back. A manual
+  lock has no TTL and does not expire.
+- The system-upgrade-controller uncordons a node after the upgrade Job of the
+  node. When the controller is at 0, a node can stay cordoned. Uncordon a
+  node by hand only when no Job and no reboot is in work on it.
+- `h3x-freeze` does not stop unattended-upgrades (packages only, no reboot).
+  It does not stop Renovate merges (they change only Git).
+- Until the cluster has the system-upgrade-controller, `h3x-freeze` and
+  `h3x-unfreeze` print an error for it. This is expected.
+
+To test the scripts without a cluster, run the unit tests of this layer:
+`python3 -m unittest discover -s playbooks/01-k3s/tests -v`.
 
 # Hardening Options
 

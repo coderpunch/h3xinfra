@@ -1,0 +1,46 @@
+#!/bin/sh
+# h3x-sync: start a sync of one Argo CD Application with no login. Installed
+# by h3xinfra playbooks/01-k3s/server-scripts.yml on the K3s servers.
+# Use: sudo h3x-sync <application>
+#
+# It writes the sync operation into the Application, as the Argo CD API
+# server does for a sync from the UI or the CLI: prune on, the syncOptions of
+# the Application. It uses the local `k3s kubectl` and needs only the API
+# server: no Keycloak, Gateway or MetalLB.
+set -u
+
+if [ "$#" -ne 1 ]; then
+  echo "Use: sudo h3x-sync <application>" >&2
+  exit 2
+fi
+app=$1
+case $app in
+  '' | -* | *[!a-z0-9.-]*)
+    echo "Not an Application name: $app" >&2
+    exit 2
+    ;;
+esac
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run as root: sudo h3x-sync $app" >&2
+  exit 1
+fi
+
+k() { k3s kubectl "$@"; }
+
+# The Argo CD API server also refuses a sync while an operation is in work.
+if ! op=$(k -n argocd get application "$app" -o jsonpath='{.operation}'); then
+  echo "ERROR: the Application $app is not read" >&2
+  exit 1
+fi
+if [ -n "$op" ]; then
+  echo "ERROR: an operation is in work on $app: $op" >&2
+  exit 1
+fi
+if ! opts=$(k -n argocd get application "$app" -o jsonpath='{.spec.syncPolicy.syncOptions}'); then
+  echo "ERROR: the syncOptions of $app are not read" >&2
+  exit 1
+fi
+k -n argocd patch application "$app" --type merge \
+  -p "{\"operation\":{\"initiatedBy\":{\"username\":\"owner\"},\"sync\":{\"prune\":true,\"syncOptions\":${opts:-[]}}}}" \
+  || exit 1
+echo "The sync of $app started. Status: sudo k3s kubectl -n argocd get application $app"

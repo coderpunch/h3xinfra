@@ -1,0 +1,41 @@
+#!/bin/sh
+# h3x-unfreeze: undo h3x-freeze. Installed by h3xinfra
+# playbooks/01-k3s/server-scripts.yml on the K3s servers. Use: sudo h3x-unfreeze.
+#
+# It scales the Argo CD controller and the system-upgrade-controller back to
+# 1. It removes the kured lock only when h3x-freeze set it (holder "manual").
+# It does not uncordon nodes. There is no `set -e`: each step runs also when
+# the step before it fails.
+set -u
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "Run as root: sudo h3x-unfreeze" >&2
+  exit 1
+fi
+logger -t h3x-unfreeze -- "unfreeze by ${SUDO_USER:-root}"
+
+k() { k3s kubectl "$@"; }
+rc=0
+
+k -n argocd scale statefulset h3xinfra-argocd-main-application-controller --replicas=1 \
+  || { echo "ERROR: the Argo CD controller is not started"; rc=1; }
+k -n system-upgrade scale deployment system-upgrade-controller --replicas=1 \
+  || { echo "ERROR: the system-upgrade-controller is not started"; rc=1; }
+
+if ! lock=$(k -n kured get ds h3xinfra-kured-main -o jsonpath='{.metadata.annotations.weave\.works/kured-node-lock}'); then
+  echo "ERROR: the kured lock is not read, the lock is not removed"
+  rc=1
+elif echo "$lock" | grep -Eq '"nodeID" *: *"manual"'; then
+  k -n kured annotate ds h3xinfra-kured-main weave.works/kured-node-lock- \
+    || { echo "ERROR: the kured lock is not removed"; rc=1; }
+elif [ -n "$lock" ]; then
+  echo "kured lock is held by a node, not by h3x-freeze: $lock - the lock stays."
+else
+  echo "kured is not locked."
+fi
+
+# Uncordon a node by hand only when no Job and no reboot is in work on it.
+# A cordoned node closes the K3s gate and the two health checks.
+echo "Cordoned nodes:"
+k get nodes --no-headers | grep SchedulingDisabled || echo "none"
+exit "$rc"
