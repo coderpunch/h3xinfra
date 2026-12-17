@@ -296,8 +296,8 @@ ssh ansible@<control-plane node> sudo h3x-freeze "reason"
   prints a line that starts with `ERROR:`. The exit code is then 1.
 - `h3x-freeze` never overwrites the kured lock of a node. kured uncordons a
   node after its reboot only when the node still holds the lock. When a node
-  holds the lock, run `h3x-freeze` again when that node is back. A manual
-  lock has no TTL and does not expire.
+  holds the lock, the exit code is 1. Run `h3x-freeze` again when that node
+  is back. A manual lock has no TTL and does not expire.
 - The system-upgrade-controller uncordons a node after the upgrade Job of the
   node. When the controller is at 0, a node can stay cordoned. Uncordon a
   node by hand only when no Job and no reboot is in work on it.
