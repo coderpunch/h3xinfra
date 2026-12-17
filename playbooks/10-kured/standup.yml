@@ -88,33 +88,43 @@
             # 1 min wait between drain success and reboot command — lets
             # Longhorn observe the cordon + replica migration finish.
             rebootDelay: "{{ kured.reboot_delay | default('60s') }}"
-            # If a reboot stalls (e.g. node never comes back Ready), release
-            # the lock after 30 min so subsequent nodes can still be rebooted.
-            lockTtl: "{{ kured.lock_ttl | default('30m') }}"
+            # The lock expires this time after kured takes it (before the
+            # drain). Then the next node can take it. Thus, a node that does
+            # not come back Ready does not stop all reboots.
+            lockTtl: "{{ kured.lock_ttl | default('45m') }}"
             # Keep the lock for a while after the node is back Ready. Longhorn
             # re-reports a returning node's volumes from that node's own
             # manager, so the degraded metric (and the LonghornRebuildInProgress
             # gate below) briefly drops out of Prometheus right when the node
             # comes back; without this delay the next node could grab the lock
-            # in that window. 15m drain + ~4m reboot + 5m stays under lockTtl.
-            lockReleaseDelay: "{{ kured.lock_release_delay | default('5m') }}"
+            # in that window. In 20 minutes a replica rebuild can start and
+            # fire LonghornRebuildInProgress before the next node reboots.
+            # 15m drain + 1m delay + 4m reboot + 20m hold = 40m. This is less
+            # than lockTtl.
+            lockReleaseDelay: "{{ kured.lock_release_delay | default('20m') }}"
             # Annotate nodes with reboot status — useful for monitoring.
             annotateNodes: true
             # If drain fails or times out, do NOT force the reboot. Better
             # for a stuck node to stay drained-but-up than to risk data loss
             # by killing pods mid-Longhorn-rebuild.
             forceReboot: false
-            # Optional: limit reboot times to a maintenance window. Empty
-            # values disable the window (24/7 eligible).
-            startTime: "{{ kured.start_time | default('') }}"
-            endTime: "{{ kured.end_time | default('') }}"
-            timeZone: "{{ kured.time_zone | default('') }}"
+            # Reboot window: 08:00 to 12:00 UTC, each day but Tuesday. The
+            # deploys of the night end before 08:00 UTC. Tuesday is the K3s
+            # upgrade day. kured checks the window only before it takes the
+            # lock. Thus, a node that takes the lock just before endTime can
+            # reboot up to about 16 minutes later (drainTimeout + rebootDelay).
+            # Empty times or an empty day list remove that limit.
+            startTime: "{{ kured.start_time | default('08:00') }}"
+            endTime: "{{ kured.end_time | default('12:00') }}"
+            timeZone: "{{ kured.time_zone | default('UTC') }}"
+            rebootDays: "{{ kured.reboot_days | default(['mo', 'we', 'th', 'fr', 'sa', 'su']) }}"
             # Taint every node that still needs a reboot with PreferNoSchedule
             # (removed after it reboots). Without it a node that lost the lock,
             # or is simply waiting its turn, is the scheduler's emptiest target
             # and absorbs everything evicted from the node currently rebooting,
             # only to evict it all again minutes later (2026-09-13: h3xsrv03
             # took 44 pods incl. both CNPG instances during a 41-minute wait).
+            # Outside the reboot window, kured removes the taint.
             preferNoScheduleTaint: "{{ kured.prefer_no_schedule_taint | default('weave.works/kured-node-reboot') }}"
             # Circuit breaker: before taking the lock kured asks Prometheus for
             # active alerts and refuses to reboot while one matching the regexp

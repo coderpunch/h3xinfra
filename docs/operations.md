@@ -22,6 +22,16 @@ install. `00-prep` adds the kernel hook
 `/etc/kernel/postinst.d/zz-h3xinfra-reboot-required`. This hook creates the
 file.
 
+Kured takes the reboot lock only from 08:00 to 12:00 UTC, on each day but
+Tuesday. It checks the window only before it takes the lock. Thus, a node
+that takes the lock just before 12:00 can reboot up to about 16 minutes after
+12:00. This is the drain timeout (15 minutes) and the reboot delay (1
+minute). Kured reboots one node at a time. After the node is Ready again,
+kured keeps the lock for 20 minutes. The lock expires 45 minutes after kured
+takes it. Then the next node can take the lock. An alert that matches
+`kured.alert_filter_regexp` and fires stops the next reboot. The defaults are
+in `playbooks/10-kured/standup.yml`.
+
 `00-prep` also installs `h3xinfra-patching-metrics.timer`. Every 15 minutes it
 writes `/var/lib/node_exporter/textfile_collector/h3xinfra_patching.prom`:
 

@@ -25,18 +25,21 @@ kured:
   # observe the cordon + finish migrating replicas off the node.
   reboot_delay: "60s"
 
-  # Auto-release the cluster lock if a reboot stalls (e.g. node never
-  # comes back Ready). Keeps the rest of the fleet reboot-able.
-  lock_ttl: "30m"
+  # The lock expires lock_ttl after kured takes it (before the drain). Then
+  # the next node can take it. Thus, a node that does not come back Ready
+  # does not stop all reboots.
+  lock_ttl: "45m"
 
-  # Optional maintenance window. Empty = 24/7 eligible to reboot.
-  # Example: only reboot between 02:00 and 06:00 UTC:
-  #   start_time: "02:00"
-  #   end_time:   "06:00"
-  #   time_zone:  "UTC"
-  start_time: ""
-  end_time: ""
-  time_zone: ""
+  # Reboot window. kured takes the lock only between start_time and
+  # end_time, on the days in reboot_days. A node that takes the lock just
+  # before end_time can reboot up to about 16 minutes later (drain timeout
+  # and reboot delay). Empty times and an empty day list remove the limit.
+  # The window starts after the night deploys (05:00-07:00 UTC). Tuesday is
+  # the K3s upgrade day.
+  start_time: "08:00"
+  end_time: "12:00"
+  time_zone: "UTC"
+  reboot_days: [mo, we, th, fr, sa, su]
 
   # Tolerations for kured DaemonSet pod. kured must run on every node so
   # any node can get rebooted. Default matches the system-DS pattern of
@@ -60,8 +63,9 @@ kured:
 
   # Hold the lock this long after a node is back Ready, so Longhorn has
   # re-reported the node's volumes and the rebuild gate below is visible again
-  # before another node may take the lock.
-  lock_release_delay: "5m"
+  # before another node may take the lock. 15m drain + 1m delay + 4m reboot
+  # + 20m hold = 40m. This is less than lock_ttl.
+  lock_release_delay: "20m"
 
   # Prometheus circuit breaker: kured will not take the reboot lock while any
   # alert matching the regexp is firing (fail-closed: unreachable Prometheus
@@ -76,4 +80,8 @@ kured:
   # after lock_ttl, but the alert keeps firing. They fire only after their
   # `for:` time, so a normal reboot does not block itself. A node kept down
   # on purpose blocks every reboot until it is back.
-  alert_filter_regexp: "^(LonghornRebuildInProgress|LonghornVolumeFaulted|LonghornMetricsAbsent|KubeNodeNotReady|KubeNodeNotReadyCordoned|KubeNodeUnreachable)$"
+  # GitOpsRolloutInProgress (an Argo CD Application is Progressing) and
+  # NodeUpgradeInProgress (a K3s upgrade Job is active, or the nodes have two
+  # kubelet versions) are gate alerts with no notification. A name with no
+  # rule never blocks a reboot.
+  alert_filter_regexp: "^(LonghornRebuildInProgress|LonghornVolumeFaulted|LonghornMetricsAbsent|KubeNodeNotReady|KubeNodeNotReadyCordoned|KubeNodeUnreachable|GitOpsRolloutInProgress|NodeUpgradeInProgress)$"

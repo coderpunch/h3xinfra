@@ -17,7 +17,7 @@ the realm groups stay in sync with the inventory.
 │   └── h3xinfra-keycloak-main/       # Keycloak CR, chart-owned PDB, optional Cilium policies
 ├── terraform/                      # Realm, clients, groups, MFA and events; backend.tf points to NAS state
 ├── tasks/cnpg-operator.yml          # Shared CNPG install and guarded ownership handoff
-├── cnpg-values.yaml                # Pinned operator resource budgets
+├── cnpg-values.yaml                # Operator resource budgets and rollout delay
 └── tests/                          # Mocked contracts and rendered image/HA checks
 ```
 
@@ -31,6 +31,17 @@ Cluster CRD are ready. The playbook owns the current Helm identity
 keeps all three namespace PSA labels at `restricted`. This allows a new
 cluster to create the Keycloak database before the private application layers
 run. Keycloak and Open WebUI share the operator. The Keycloak teardown keeps it.
+
+`cnpg-values.yaml` sets `config.data.CLUSTERS_ROLLOUT_DELAY: "300"`. An
+operator update restarts the instances of both database clusters. With this
+value, the operator starts the restarts of the second cluster 300 seconds
+after the start of the last restart of the first cluster. Thus, Keycloak and
+Open WebUI do not lose their databases at the same time. The operator reads
+this value only when it starts
+([CloudNativePG 1.30 operator configuration](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/docs/src/operator_conf.md)).
+The chart puts a checksum of its ConfigMap on the operator pods. Thus, a
+change of `config.data` restarts the operator. The restart does not restart
+the database instances, because the operator image stays the same.
 
 A move of the current shared operator needs the coordinated ownership handoff
 in [CNPG operator ownership](CNPG-OWNERSHIP.md). A namespace marker makes later
@@ -94,6 +105,8 @@ After that prerequisite, the standup playbook does these steps:
    Keycloak makes no Kubernetes API calls. Thus, chart 0.4.2 sets
    `automountServiceAccountToken: false` in the CR, and the pods get no
    ServiceAccount token.
+   Chart 0.4.3 sets `spec.update.strategy: Auto`. See
+   [Keycloak updates](#keycloak-updates).
    Releases from before chart 0.4.1 wrote the CR as `v2alpha1`. Upgrade them
    with Helm 4.1.1 or later. Helm 4.0 and 4.1.0 also compare the API version
    when they remove the objects of the previous release. Thus, they delete the
@@ -106,6 +119,54 @@ After that prerequisite, the standup playbook does these steps:
 5. **Terraform apply**: The playbook renders `terraform.tfvars.json` from the inventory. It runs
    `terraform init` + `apply` against the new instance. This creates the
    configured realm, the OIDC clients and the groups.
+
+### Keycloak updates
+
+The `Keycloak` CR sets `spec.update.strategy: Auto`. The default strategy
+`RecreateOnImageChange` stops all Keycloak pods before each image change.
+With `Auto`, the operator first does a check. The facts below come from the
+[operator guide](https://github.com/keycloak/keycloak/blob/26.8.3/docs/guides/operator/rolling-updates.adoc),
+the [server guide](https://github.com/keycloak/keycloak/blob/26.8.3/docs/guides/server/update-compatibility.adoc)
+and the [operator source](https://github.com/keycloak/keycloak/blob/26.8.3/operator/src/main/java/org/keycloak/operator/controllers/KeycloakUpdateJobDependentResource.java)
+of Keycloak 26.8.3.
+
+1. A change of the image, the arguments or the environment of the Keycloak
+   container starts the check. Other changes, for example `instances` or
+   `resources`, do not start it.
+2. The operator creates the Job `<name>-update-job`. The pod of the Job has
+   the label `app: keycloak-update-job`.
+   - The init container uses the old image. It runs
+     `kc.sh update-compatibility metadata`.
+   - The container uses the new image. It runs
+     `kc.sh update-compatibility check`.
+3. The exit code of the check selects the update type:
+   - `0`: a rolling update. The StatefulSet replaces one pod at a time. The
+     other pod continues to serve requests. A patch release of the same
+     `major.minor` line gives this result (feature `rolling-updates:v2`,
+     on by default).
+   - `3`: a recreate update. A minor or a major release gives this result.
+     Some configuration changes also give it, for example a new database
+     host. The operator scales the StatefulSet to 0 before it starts the
+     new image. Keycloak is not available until the new pods are ready.
+   - Any other result, or a Job that does not finish in 300 seconds: a
+     recreate update. This is the same as the default strategy.
+4. The condition `RecreateUpdateUsed` of the `Keycloak` object shows the
+   last decision and its reason. Kubernetes deletes the Job 30 minutes after
+   it finishes.
+
+The pod of the Job copies the pod specification of the StatefulSet. It gets
+the same resources, the same scheduling rules and no ServiceAccount token.
+The required pod anti-affinity keeps it off the nodes of the Keycloak pods.
+Thus, the Job needs a third schedulable node. The 300-second limit is on the
+pod. It starts when the kubelet accepts the pod, so the pull of the old and
+the new image is part of the 300 seconds. If no node can take the pod, the
+pod stays `Pending` and the update does not start. The check reads only the
+configuration and the files of the image. It makes no network connection.
+The chart network policy selects the pods with `app: keycloak`, not this pod.
+The pod needs no new rule. The layer creates no ResourceQuota and no
+LimitRange. If you add a quota to the namespace, it must allow one more pod
+with the Keycloak resources. The operator Role already allows `batch/jobs`
+and the list of pods.
 
 ### Teardown (`ansible-playbook playbooks/10-keycloak/teardown.yml -e confirm_destroy=yes-destroy-data`)
 

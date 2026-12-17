@@ -16,9 +16,10 @@ below.
 
 The chart repository is `https://cloudnative-pg.github.io/charts`. The version
 comes from `chart_versions.cloudnative_pg`. `cnpg-values.yaml` keeps the
-operator budgets. The namespace keeps its enforce/audit/warn PSA labels at
-`restricted`. The playbook manages these labels with the current
-`h3xinfra-pod-security` field manager.
+operator budgets and the rollout delay between the database clusters
+(`CLUSTERS_ROLLOUT_DELAY`, see the [README](README.md)). The namespace keeps
+its enforce/audit/warn PSA labels at `restricted`. The playbook manages
+these labels with the current `h3xinfra-pod-security` field manager.
 Helm upgrades reuse the current values. They do not use these features:
 
 - A reset of the values.
