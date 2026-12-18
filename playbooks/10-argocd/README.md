@@ -121,7 +121,8 @@ Do these checks:
 3. Make sure that SSO works.
 4. Make sure that a member of `argocd-admins` can sync an Application.
 5. Make sure that a member of `argocd-admins` cannot change an Application.
-   Refer to [Permissions](#permissions).
+   For an Application with automated sync off, a sync to a different revision
+   must fail with a permission error. Refer to [Permissions](#permissions).
 6. Make sure that unmapped users cannot access applications.
 7. If you set `argocd.server_allowed_cidrs`, make sure that the SecurityPolicy reports `Accepted`.
    A client in the list must get the UI. A client outside the list must get HTTP 403.
@@ -161,6 +162,23 @@ group:
 No group of the example has the RBAC actions `create`, `update`, `delete`,
 `override` or `rollback`. To change an Application, change its source in
 Git, or use the admin kubeconfig.
+
+`argocd-cm` has two settings that limit the RBAC action `sync`:
+
+- `application.sync.requireOverridePrivilegeForRevisionSync: "true"`: a sync
+  to a revision that the Application does not name needs the action
+  `override`.
+- `server.rbac.rollback.enforce.enable: "true"`: a rollback needs the action
+  `rollback`.
+
+Without these settings, `sync` allows a sync to each revision of the
+repository and a rollback, when the automated sync of the Application is
+off. Such a sync does not obey the branch rules of the repository. With the
+settings, a user with `sync` deploys only the revision that the Application
+names. That user can select the options of one sync, for example `Prune`,
+`Replace` and `Force`. `role:admin` has `override` and `rollback`. A sync
+with `argocd app sync --core` does not use the Argo CD API server, thus
+these rules do not apply to it.
 
 The API server keeps a limited role:
 

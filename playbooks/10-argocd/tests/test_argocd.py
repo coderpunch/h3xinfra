@@ -137,6 +137,11 @@ class ArgoCDTests(unittest.TestCase):
             "p, argocd-admins, logs, get, */*, allow",
             "g, argocd-readonly, role:readonly",
         ])
+        # Without these two settings, `sync` also allows a sync to a
+        # different revision and a rollback when automated sync is off.
+        cm = self.resource("ConfigMap", "argocd-cm")["data"]
+        self.assertEqual(cm["application.sync.requireOverridePrivilegeForRevisionSync"], "true")
+        self.assertEqual(cm["server.rbac.rollback.enforce.enable"], "true")
 
     def test_controller_has_the_chart_default_role_and_the_server_stays_limited(self):
         # The controller deploys platform components with cluster-scoped
