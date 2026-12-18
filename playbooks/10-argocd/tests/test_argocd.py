@@ -124,8 +124,19 @@ class ArgoCDTests(unittest.TestCase):
         self.assertNotIn("oidc.keycloak.clientSecret", secret.get("data") or {})
         rbac = self.resource("ConfigMap", "argocd-rbac-cm")["data"]
         self.assertEqual(rbac["policy.default"], "")
-        self.assertIn("g, argocd-admins, role:admin", rbac["policy.csv"])
         self.assertTrue(self.helm_task["no_log"])
+
+    def test_no_group_of_the_example_can_change_an_application(self):
+        # The controller has all permissions on the cluster. Thus, a group
+        # that can change an Application is cluster-admin. The example gives
+        # no group role:admin.
+        rbac = self.resource("ConfigMap", "argocd-rbac-cm")["data"]
+        self.assertEqual(rbac["policy.csv"].splitlines(), [
+            "g, argocd-admins, role:readonly",
+            "p, argocd-admins, applications, sync, */*, allow",
+            "p, argocd-admins, logs, get, */*, allow",
+            "g, argocd-readonly, role:readonly",
+        ])
 
     def test_controller_has_the_chart_default_role_and_the_server_stays_limited(self):
         # The controller deploys platform components with cluster-scoped

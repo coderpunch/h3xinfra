@@ -119,9 +119,11 @@ Do these checks:
 1. Make sure that the HTTPRoute reports `Accepted` and `ResolvedRefs`.
 2. Make sure that the certificate matches the hostname.
 3. Make sure that SSO works.
-4. Make sure that administrators can manage applications.
-5. Make sure that unmapped users cannot access applications.
-6. If you set `argocd.server_allowed_cidrs`, make sure that the SecurityPolicy reports `Accepted`.
+4. Make sure that a member of `argocd-admins` can sync an Application.
+5. Make sure that a member of `argocd-admins` cannot change an Application.
+   Refer to [Permissions](#permissions).
+6. Make sure that unmapped users cannot access applications.
+7. If you set `argocd.server_allowed_cidrs`, make sure that the SecurityPolicy reports `Accepted`.
    A client in the list must get the UI. A client outside the list must get HTTP 403.
 
 Use `--grpc-web` for the CLI over the same HTTPRoute. There is no separate gRPC endpoint. The initial
@@ -144,6 +146,21 @@ WARNING: With this role, a change of the Git source of an Application can
 change each object of the cluster. Protect each source repository and its
 branch rules. Use AppProjects to limit the repositories, the destination
 namespaces and the kinds of each Application.
+
+WARNING: With this role, a user with `role:admin` in the UI has the
+permissions of `cluster-admin`. This user can change the source of an
+Application, and the controller applies the result. Give `role:admin` to a
+group only if each member can have these permissions.
+
+The example policy in `argocd.rbac.policy_csv` gives `role:admin` to no
+group:
+
+- `argocd-admins` can read each Application, sync it and read the pod logs.
+- `argocd-readonly` can read.
+
+No group of the example has the RBAC actions `create`, `update`, `delete`,
+`override` or `rollback`. To change an Application, change its source in
+Git, or use the admin kubeconfig.
 
 The API server keeps a limited role:
 
