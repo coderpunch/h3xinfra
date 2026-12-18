@@ -862,7 +862,13 @@ Use it as `chart_versions.newservice` in the Helm task.
 **In `playbooks/stack-standup.yml`:**
 ```yaml
 - import_playbook: XX-newservice/standup.yml
+  when: "'newservice' not in (gitops_owned | default([]))"
 ```
+
+Each import of a cluster component has this `when` line. The name is the
+directory name without the number. The stack skips the layer when the
+inventory list `gitops_owned` contains the name. Add the name to the table in
+[inventory/README.md](inventory/README.md).
 
 **In `playbooks/stack-teardown.yml`:**
 ```yaml

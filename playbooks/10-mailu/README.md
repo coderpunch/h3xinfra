@@ -234,6 +234,10 @@ the namespace does not exist on a new cluster. Run `standup.yml` after the
 other tool creates the namespace. Until then, the Mailu pods do not become
 ready, because Redis and the TLS Secret do not exist.
 
+`stack-standup.yml` also skips this layer when `mailu` is in the inventory
+list `gitops_owned`. Use that list when the other tool also owns the
+pre-chart release. See the [inventory guide](../../inventory/README.md).
+
 `teardown.yml` removes only the pre-chart release. It does not remove the
 main release or the namespace. Remove them with the other tool.
 

@@ -40,8 +40,12 @@ class ExternalWorkloads(unittest.TestCase):
 
     def test_stack_skips_the_layer_with_the_flag(self):
         imports = {p["import_playbook"]: p.get("when") for p in yaml.safe_load(STACK.read_text())}
-        self.assertEqual(imports["10-mailu/standup.yml"], FLAG_OFF)
-        self.assertEqual([k for k, v in imports.items() if v == FLAG_OFF], ["10-mailu/standup.yml"])
+        # The second condition is the gitops_owned line of each component
+        # import (99-utils/tests/test_gitops_owned.py).
+        self.assertEqual(imports["10-mailu/standup.yml"],
+                         [FLAG_OFF, "'mailu' not in (gitops_owned | default([]))"])
+        self.assertEqual([k for k, v in imports.items() if isinstance(v, list) and FLAG_OFF in v],
+                         ["10-mailu/standup.yml"])
 
     def test_flag_defaults_to_off_also_on_localhost(self):
         # The import condition also applies to the kube-connect play on

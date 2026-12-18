@@ -9,6 +9,9 @@ on the Redis line of the chart.
 At the start, Argo CD manages no applications. The Ansible and Terraform
 resources that exist keep their current owners. Before you add one of these
 resources to an Argo CD Application, explicitly move its ownership to Argo CD.
+For a layer of the stack, add its name to the inventory list `gitops_owned`.
+The stack playbook then skips that layer. See the
+[inventory guide](../../inventory/README.md).
 
 Argo CD renders plain YAML, kustomize and Helm charts from Git. The
 `h3xinfra-apps` umbrella charts use `file://` dependencies only. The CI of that
