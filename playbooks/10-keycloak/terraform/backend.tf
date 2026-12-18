@@ -2,7 +2,7 @@
 # Docker) so that runs from any workspace clone share the same state.
 #
 # The directory is created out-of-band before `terraform init`; the playbook
-# (standup.yml) ensures it exists.
+# (realm.yml) ensures it exists.
 terraform {
   backend "local" {
     path = "/h3xinfra/state/keycloak/terraform.tfstate"

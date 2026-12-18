@@ -58,7 +58,7 @@ class KeycloakGroupsTests(unittest.TestCase):
                               capture_output=True, text=True, timeout=timeout)
 
     def render_tfvars(self, keycloak):
-        plays = yaml.safe_load((LAYER / "standup.yml").read_text())
+        plays = yaml.safe_load((LAYER / "realm.yml").read_text())
         tasks = [task for play in plays for task in play.get("tasks", [])]
         task = next(task for task in tasks if task.get("name") == "Render Terraform variables file")
         self.assertTrue(task.get("no_log"), "the tfvars task renders secrets and must set no_log")
@@ -66,7 +66,7 @@ class KeycloakGroupsTests(unittest.TestCase):
         env.filters["to_nice_json"] = lambda value: json.dumps(value, indent=4, sort_keys=True)
         return json.loads(env.from_string(task["ansible.builtin.copy"]["content"]).render(keycloak=keycloak))
 
-    def test_standup_passes_groups_to_terraform(self):
+    def test_realm_playbook_passes_groups_to_terraform(self):
         keycloak = {
             "issuer_url_base": "https://keycloak.example.invalid",
             "admin": {"username": "admin", "password": "FAKE"},
@@ -79,10 +79,10 @@ class KeycloakGroupsTests(unittest.TestCase):
         ]
         self.assertEqual(self.render_tfvars(dict(keycloak, groups=groups))["groups"], groups)
 
-    def test_tfvars_tag_renders_without_apply(self):
-        # The README import steps run standup.yml with --tags keycloak-tfvars.
-        # That run must render terraform.tfvars.json and must not apply.
-        plays = yaml.safe_load((LAYER / "standup.yml").read_text())
+    def test_tfvars_tag_renders_without_a_terraform_run(self):
+        # The README import steps run realm.yml with --tags keycloak-tfvars.
+        # That run must render terraform.tfvars.json and must not run Terraform.
+        plays = yaml.safe_load((LAYER / "realm.yml").read_text())
         tagged = []
         for play in plays:
             self.assertNotIn("keycloak-tfvars", play.get("tags", []), "tag the tasks, not a play")
@@ -93,6 +93,7 @@ class KeycloakGroupsTests(unittest.TestCase):
                 if "keycloak-tfvars" in tags:
                     tagged.append(task["name"])
                     self.assertNotIn("community.general.terraform", task)
+                    self.assertNotIn("ansible.builtin.command", task)
         self.assertEqual(tagged, [
             "Ensure Terraform workspace directory exists",
             "Ensure Terraform state directory exists on NAS",

@@ -1,0 +1,94 @@
+---
+# -----------------------------------------------------------------------------
+# Keycloak realm, clients and groups via Terraform: plan only.
+#
+# This playbook renders terraform.tfvars.json from the inventory and runs
+# `terraform plan`. It does not apply the plan. Read the plan. To apply it,
+# run `terraform apply` in the terraform directory (README.md, "Realm").
+#
+# The playbook needs no cluster connection: Terraform calls the Keycloak URL.
+# A stack imports it after standup.yml with no gitops_owned condition. The
+# realm stays with Terraform when a GitOps tool owns the Keycloak releases.
+#
+# terraform/backend.tf uses a local backend at
+# /h3xinfra/state/keycloak/terraform.tfstate on the controller's NAS mount.
+# Workspace clones share this state; rendered tfvars stay in terraform/ and
+# are ignored by Git because they contain plaintext secrets.
+# -----------------------------------------------------------------------------
+- name: Plan the Keycloak realm via Terraform
+  hosts: k8s
+  gather_facts: false
+  vars:
+    terraform_dir: "{{ playbook_dir }}/terraform"
+    # State backend dir (matches backend.tf); kept on NAS so any controller
+    # clone shares the same state.
+    terraform_state_dir: "/h3xinfra/state/keycloak"
+
+  # The tag keycloak-tfvars runs only the three tasks that prepare the
+  # Terraform directory and render terraform.tfvars.json. Terraform does not
+  # run. Use it before a manual `terraform import` (see README.md, "Groups
+  # and memberships").
+  tasks:
+    - name: Ensure Terraform workspace directory exists
+      ansible.builtin.file:
+        path: "{{ terraform_dir }}"
+        state: directory
+        mode: "0755"
+      tags: [keycloak-tfvars]
+
+    - name: Ensure Terraform state directory exists on NAS
+      ansible.builtin.file:
+        path: "{{ terraform_state_dir }}"
+        state: directory
+      tags: [keycloak-tfvars]
+
+    - name: Render Terraform variables file
+      ansible.builtin.copy:
+        dest: "{{ terraform_dir }}/terraform.tfvars.json"
+        mode: "0600"
+        content: "{{ {
+            'keycloak_url': keycloak.issuer_url_base,
+            'keycloak_admin_username': keycloak.admin.username,
+            'keycloak_admin_password': keycloak.admin.password,
+            'realm_name': keycloak.realm.name,
+            'realm_display_name': keycloak.realm.display_name,
+            'smtp': keycloak.realm.smtp,
+            'clients': keycloak.clients | default([]),
+            'groups': keycloak.groups | default([])
+          } | to_nice_json }}"
+      no_log: true
+      tags: [keycloak-tfvars]
+
+    - name: Initialize Terraform
+      ansible.builtin.command:
+        argv: [terraform, init, -input=false, -no-color]
+        chdir: "{{ terraform_dir }}"
+      changed_when: false
+
+    # Exit code 0: the plan has no change. Exit code 2: the plan has changes.
+    # Terraform hides the sensitive values in the plan.
+    - name: Plan the Terraform configuration
+      ansible.builtin.command:
+        argv:
+          - terraform
+          - plan
+          - -input=false
+          - -no-color
+          - -detailed-exitcode
+          - "-var-file={{ terraform_dir }}/terraform.tfvars.json"
+        chdir: "{{ terraform_dir }}"
+      register: realm_plan
+      changed_when: realm_plan.rc == 2
+      failed_when: realm_plan.rc not in [0, 2]
+
+    - name: Show the Terraform plan
+      ansible.builtin.debug:
+        var: realm_plan.stdout_lines
+      when: realm_plan is not skipped
+
+    - name: Tell the owner how to apply the plan
+      ansible.builtin.debug:
+        msg: >-
+          The plan has changes. This playbook does not apply them. Read the
+          plan. To apply it, run `terraform apply` in {{ terraform_dir }}.
+      when: realm_plan is changed

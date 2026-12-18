@@ -88,7 +88,7 @@ steps:
 1. Remove its inventory secret.
 2. Set the public/S256 options.
 3. Add `/pkce/verify`.
-4. Deploy Keycloak before Argo CD.
+4. Apply the Keycloak realm before you deploy Argo CD.
 5. Start a new browser session for the new authentication flow.
 
 ## Deployment and verification
@@ -98,10 +98,16 @@ run them from the private parent repository, use `h3xinfra/playbooks/...`.
 
 ```bash
 ansible-playbook -i /path/to/inventory playbooks/10-keycloak/standup.yml
+ansible-playbook -i /path/to/inventory playbooks/10-keycloak/realm.yml
+terraform -chdir=playbooks/10-keycloak/terraform apply
 ansible-playbook -i /path/to/inventory playbooks/10-argocd/standup.yml
 kubectl -n argocd get pods,httproutes,networkpolicies,securitypolicies
 argocd login argocd.app.example.com --sso --grpc-web --skip-test-tls
 ```
+
+`realm.yml` shows the Terraform plan of the realm and does not apply it. Read
+the plan before you run `terraform apply`. See the
+[Keycloak guide](../10-keycloak/README.md#realm).
 
 The public stack and `h3xinfra-deploy-stack` do not deploy Argo CD or Keycloak.
 Before, `argocd.enabled: true` added Argo CD to the public stack. The source no
