@@ -124,40 +124,56 @@ Do not use `--insecure` or `--plaintext` as a replacement.
 
 ## Permissions
 
-The chart default gives the application controller all verbs on all
-resources of the cluster. It gives the API server `get`, `patch` and `delete`
-on all resources, and this includes all Secrets. This layer removes these
-cluster-wide permissions:
+The application controller has the default ClusterRole of the chart: all
+verbs on all resources of the cluster
+(`controller.clusterRoleRules.enabled: false`). Argo CD deploys platform
+components from Git. These components contain cluster-scoped objects, for
+example CRDs, ClusterRoles and namespaces. A list of namespaces cannot give
+access to these objects.
 
-- The controller has no cluster-wide permission (`controller.clusterRoleRules`).
+WARNING: With this role, a change of the Git source of an Application can
+change each object of the cluster. Protect each source repository and its
+branch rules. Use AppProjects to limit the repositories, the destination
+namespaces and the kinds of each Application.
+
+The API server keeps a limited role:
+
+- The chart default gives the API server `get`, `patch` and `delete` on all
+  resources, and this includes all Secrets. This layer does not use that
+  default.
 - Cluster-wide, the API server can only read and update Applications and
   ApplicationSets (`server.clusterRoleRules`).
-- `argocd-cm` sets `resource.respectRBAC: normal`. The controller does not
-  watch a kind that it cannot list. Without this setting, one forbidden list
-  stops the cache sync of the cluster.
+- The UI uses the ServiceAccount `argocd-server`. For each destination
+  namespace where you use the UI, bind a Role to this ServiceAccount. Give
+  `get` on the kinds that the AppProjects allow and on `pods/log`, and
+  `create` and `list` on events. Give `delete` and `patch` only for the UI
+  actions that you use.
+
+`argocd-cm` keeps `resource.respectRBAC: normal`. The controller does not
+watch a kind that it cannot list. With the cluster-wide role, this setting
+has an effect only if the API server refuses a list.
 
 The Roles of the chart in the Argo CD namespace do not change. They give
 access to the Argo CD objects and to the Secrets and ConfigMaps of that
 namespace.
 
-Thus, Argo CD cannot deploy an application before you give it access to the
-destination namespaces. For each destination namespace, do these steps:
+### Cluster Secret
 
-1. Bind a Role to the ServiceAccount `argocd-application-controller` with a
-   RoleBinding in the namespace. Give `get`, `list` and `watch` on each kind
-   that the AppProjects allow. Also give them on the child kinds that the UI
-   shows, for example ReplicaSet and Pod. Give `create`, `update`, `patch`
-   and `delete` only on the kinds that Git deploys.
-2. Give the same read kinds in each namespace. If a list fails in one
-   namespace, the controller removes that kind from its cache for all
-   namespaces.
-3. Bind a Role to the ServiceAccount `argocd-server` for the UI. Give `get`
-   on the same kinds and on `pods/log`, and `create` and `list` on events.
-   Give `delete` and `patch` only for the UI actions that you use.
-4. Add the namespace to the cluster Secret of `https://kubernetes.default.svc`
-   (example below). The controller then lists and watches only in these
-   namespaces. Without this Secret, the controller lists each kind in all
-   namespaces, and each list fails.
+A cluster Secret for `https://kubernetes.default.svc` is optional. Without
+it, the controller watches all namespaces and the cluster-scoped kinds. These
+facts come from the upstream
+[cluster documentation](https://github.com/argoproj/argo-cd/blob/v3.6.6/docs/operator-manual/declarative-setup.md#clusters):
+
+- A `namespaces` list limits the controller to these namespaces. Then the
+  controller also ignores the cluster-scoped kinds, unless `clusterResources`
+  is `"true"`.
+- Argo CD reads `clusterResources` only when the Secret has a `namespaces`
+  list.
+
+An older version of this layer gave the controller no cluster-wide
+permission. An installation from that version has a cluster Secret with a
+`namespaces` list and `clusterResources: "false"`. With the cluster-wide
+role, the Secret has no `namespaces` key:
 
 ```yaml
 apiVersion: v1
@@ -170,28 +186,34 @@ metadata:
 stringData:
   name: in-cluster
   server: https://kubernetes.default.svc
-  namespaces: app-a,app-b
-  clusterResources: "false"
+  clusterResources: "true"
   config: '{"tlsClientConfig":{"insecure":false}}'
 ```
 
 The Secret has no credential. For this server address without a token,
 Argo CD uses the token of its own ServiceAccount.
 
-Do the changes in this order:
+To change an installation that has a `namespaces` list, do these steps in
+this sequence:
 
-- To add a namespace, first create its RoleBindings. Then add the namespace
-  to the cluster Secret.
-- To remove a namespace, first remove it from the cluster Secret. Then
-  remove its RoleBindings.
-- To change an installation that has the chart default permissions, first
-  create the RoleBindings and the cluster Secret. Then deploy this layer.
+1. Deploy this layer. The controller gets the cluster-wide ClusterRole.
+2. Remove the `namespaces` key from the cluster Secret.
+3. Set `clusterResources` to `"true"` in the cluster Secret.
+
+WARNING: Do not change the cluster Secret before step 1. Without the
+ClusterRole, the controller lists each kind in all namespaces, and each list
+fails. The controller then removes each kind from its cache.
+
+To go back, do these steps in this sequence:
+
+1. Put the `namespaces` list and `clusterResources: "false"` back in the
+   cluster Secret.
+2. Deploy the layer with the old values.
 
 To make sure that the permissions are correct, do these checks after a change:
 
 1. Make sure that each Application is `Synced` and `Healthy`.
-2. Make sure that the controller log has no `forbidden` error for a
-   destination namespace.
+2. Make sure that the controller log has no `forbidden` error.
 3. Make sure that the resource tree in the UI shows the pods, and that the
    pod logs open.
 

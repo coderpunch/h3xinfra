@@ -127,12 +127,19 @@ class ArgoCDTests(unittest.TestCase):
         self.assertIn("g, argocd-admins, role:admin", rbac["policy.csv"])
         self.assertTrue(self.helm_task["no_log"])
 
-    def test_no_cluster_wide_permission_beyond_the_argo_cd_objects(self):
-        # The chart default gives the controller all verbs on all resources,
-        # and the server get, patch and delete on all resources.
+    def test_controller_has_the_chart_default_role_and_the_server_stays_limited(self):
+        # The controller deploys platform components with cluster-scoped
+        # objects. Thus, it keeps the chart default: all verbs on all
+        # resources. The values file has no custom rules for it.
+        values = yaml.safe_load((LAYER / "argocd-values.yaml").read_text())
+        self.assertEqual(values["controller"]["clusterRoleRules"], {"enabled": False})
         roles = {doc["metadata"]["name"]: doc for doc in self.docs if doc["kind"] == "ClusterRole"}
         self.assertEqual(set(roles), {"h3xinfra-argocd-main-application-controller", "h3xinfra-argocd-main-server"})
-        self.assertEqual(roles["h3xinfra-argocd-main-application-controller"]["rules"], [])
+        self.assertEqual(roles["h3xinfra-argocd-main-application-controller"]["rules"], [
+            {"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]},
+            {"nonResourceURLs": ["*"], "verbs": ["*"]}])
+        # The chart default of the server is get, patch and delete on all
+        # resources. The server keeps its limited role.
         self.assertEqual(roles["h3xinfra-argocd-main-server"]["rules"], [{
             "apiGroups": ["argoproj.io"], "resources": ["applications", "applicationsets"],
             "verbs": ["get", "list", "update", "watch"]}])
