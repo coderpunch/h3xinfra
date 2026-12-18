@@ -10,7 +10,8 @@ the realm groups stay in sync with the inventory.
 
 ```
 10-keycloak/
-├── standup.yml                      # Installs Operator, deploys CRs, runs terraform apply
+├── standup.yml                      # Installs Operator, deploys CRs
+├── realm.yml                        # Renders terraform.tfvars.json, runs terraform plan
 ├── teardown.yml                     # Runs terraform destroy + removes Helm releases
 ├── charts/
 │   ├── h3xinfra-keycloak-pre/        # Bootstrap Secrets, CNPG Cluster, HTTPRoute/SecurityPolicy
@@ -116,9 +117,52 @@ After that prerequisite, the standup playbook does these steps:
    It tries again until it gets `200`. The requests come from the Ansible
    controller that runs the playbook. Thus, the Ansible controller must be in
    `keycloak.ingress.trusted_setup_ips`.
-5. **Terraform apply**: The playbook renders `terraform.tfvars.json` from the inventory. It runs
-   `terraform init` + `apply` against the new instance. This creates the
-   configured realm, the OIDC clients and the groups.
+
+The standup playbook does not configure the realm. See [Realm](#realm).
+
+### Realm
+
+`realm.yml` (`ansible-playbook playbooks/10-keycloak/realm.yml`) prepares the
+Terraform run for the realm, the OIDC clients and the groups. It does these
+steps:
+
+1. It renders `terraform.tfvars.json` from the inventory.
+2. It runs `terraform init`.
+3. It runs `terraform plan` and shows the plan.
+
+The playbook does not apply the plan. It changes no object in Keycloak.
+Terraform hides the sensitive values in the plan, for example the client
+secrets.
+
+To apply a change of the realm, do these steps:
+
+1. Run `ansible-playbook playbooks/10-keycloak/realm.yml`.
+2. Read the plan.
+3. Change to the directory `playbooks/10-keycloak/terraform`.
+4. Run `terraform apply`.
+5. Read the plan that Terraform shows again.
+6. Type `yes`.
+
+Terraform reads `terraform.tfvars.json` in its directory automatically. On a
+new instance, the apply creates the configured realm, the OIDC clients and
+the groups.
+
+The task `Plan the Terraform configuration` reports `changed` when the plan
+has changes. It reports `ok` when the plan has no change. Some changes must
+not change the realm, for example a move of the state. After such a change,
+make sure that the plan has no change.
+
+The playbook has no cluster connection play. Terraform calls the Keycloak
+URL (`keycloak.issuer_url_base`), and Keycloak must be ready. The Ansible
+controller must be in `keycloak.ingress.trusted_setup_ips`.
+
+A stack imports `realm.yml` after `standup.yml`. Do not put a
+`gitops_owned` condition on this import. When a GitOps tool owns the Keycloak
+releases, the stack skips `standup.yml`, but the realm stays with Terraform.
+See the [inventory guide](../../inventory/README.md).
+
+`realm.yml` has the tag `keycloak-tfvars`. See
+[Groups and memberships](#groups-and-memberships).
 
 ### Keycloak updates
 
@@ -356,8 +400,8 @@ To add a client, do these steps:
    allow the origins of all `redirect_uris`, set `web_origins: ["+"]`.
    Terraform rejects `"*"`.
 
-2. Run `ansible-playbook playbooks/10-keycloak/standup.yml` again. Terraform
-   converges only the delta.
+2. Apply the change with the steps in [Realm](#realm). Terraform changes
+   only the delta.
 
 Consumers can then use this value:
 
@@ -429,18 +473,18 @@ A group with the same name can already exist in Keycloak, for example from
 an older playbook. Then the apply fails, because Keycloak rejects a second
 top-level group with that name. There are two ways to fix it:
 
-- Delete the group in the admin console. Then run standup. Terraform creates
-  the group again with only the declared roles and members. The old members
-  lose the group roles until the run ends.
+- Delete the group in the admin console. Then apply the realm. Terraform
+  creates the group again with only the declared roles and members. The old
+  members lose the group roles until the apply ends.
 - Import the group. This keeps the group id and its members.
 
 To import a group, do these steps:
 
 1. Add the group to `keycloak.groups` in the inventory.
-2. Render `terraform.tfvars.json` without an apply:
+2. Render `terraform.tfvars.json` without a Terraform run:
 
    ```sh
-   ansible-playbook playbooks/10-keycloak/standup.yml --tags keycloak-tfvars
+   ansible-playbook playbooks/10-keycloak/realm.yml --tags keycloak-tfvars
    ```
 
    The tag runs only the tasks that create the Terraform directories and
@@ -459,8 +503,8 @@ To import a group, do these steps:
 
 5. Open the *Members* tab of the group. Remove every user that `members` does
    not list. Terraform does not remove them.
-6. Run `ansible-playbook playbooks/10-keycloak/standup.yml`. Terraform then
-   sets the role mappings and adds the members.
+6. Apply the realm with the steps in [Realm](#realm). Terraform then sets
+   the role mappings and adds the members.
 
 `tests/test_groups.py` runs all local `*.tftest.hcl` files together with a
 mocked provider. `groups.tftest.hcl` covers groups and memberships.
@@ -690,9 +734,9 @@ Operator then creates its default `NetworkPolicy` again.
 `terraform/backend.tf` configures a `local` backend at
 `/h3xinfra/state/keycloak/terraform.tfstate`. This path is on the NAS mount at
 `/h3xinfra` on the Ansible controller. Thus, workspace clones share the same
-state. The playbook creates the state directory before Terraform runs. The
-Ansible Terraform module uses `force_init: true` to initialize the configured
-backend on each run.
+state. `realm.yml` creates the state directory before Terraform runs. It
+runs `terraform init` on each run. In `teardown.yml`, the Ansible Terraform
+module uses `force_init: true` to initialize the configured backend.
 
 The MFA and Open WebUI/MCP migrations are complete. The current source does
 not need their old address moves. Before you restore an older state, pause the
@@ -705,7 +749,7 @@ authentication changes are a stop condition. Keep the recovery copy intact.
 The age of the copy is not a reason to keep retired bridges in the normal
 deployment configuration.
 
-The playbook renders a new `terraform.tfvars.json` file at each run.
+`realm.yml` renders a new `terraform.tfvars.json` file at each run.
 
 The file contains plaintext secrets. Keep `terraform.tfvars.json` only on the Ansible controller. Git already ignores it.
 

@@ -17,6 +17,12 @@ argocd:
     # Public Keycloak client with PKCE S256; no client secret is used.
   rbac:
     # Group names must match the Keycloak groups claim. No default access.
+    # argocd-admins can read, sync and read the pod logs. The application
+    # controller has all permissions on the cluster. Thus, a user with
+    # role:admin in the UI has the permissions of cluster-admin
+    # (playbooks/10-argocd/README.md, "Permissions").
     policy_csv: |
-      g, argocd-admins, role:admin
+      g, argocd-admins, role:readonly
+      p, argocd-admins, applications, sync, */*, allow
+      p, argocd-admins, logs, get, */*, allow
       g, argocd-readonly, role:readonly

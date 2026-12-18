@@ -94,7 +94,7 @@ Each layer has a number. The numbers group related layers. The imports in `playb
 #### Platform Services (10-19)
 - **10-kured**: Kubernetes Reboot Daemon. It does rolling reboots of the nodes when the file `/var/run/reboot-required` exists. For example, a kernel update from unattended-upgrades creates this file.
 - **10-mailu**: Self-hosted email server (Mailu).
-- **10-keycloak**: Identity provider (Keycloak Operator + CloudNativePG). Terraform manages the realm and the clients.
+- **10-keycloak**: Identity provider (Keycloak Operator + CloudNativePG). Terraform manages the realm and the clients. `realm.yml` shows the Terraform plan. The owner applies the plan.
 - **10-argocd**: GitOps controller with native Keycloak SSO. Deploy its layer directly after you deploy Keycloak. The public stack does not include it. Resources that exist keep their current owners.
 
 #### Utilities (99)
@@ -862,7 +862,13 @@ Use it as `chart_versions.newservice` in the Helm task.
 **In `playbooks/stack-standup.yml`:**
 ```yaml
 - import_playbook: XX-newservice/standup.yml
+  when: "'newservice' not in (gitops_owned | default([]))"
 ```
+
+Each import of a cluster component has this `when` line. The name is the
+directory name without the number. The stack skips the layer when the
+inventory list `gitops_owned` contains the name. Add the name to the table in
+[inventory/README.md](inventory/README.md).
 
 **In `playbooks/stack-teardown.yml`:**
 ```yaml

@@ -31,8 +31,15 @@ configs:
     jsonnet.enable: "false"
     # The controller does not watch a kind that it cannot list. Without this
     # setting, one forbidden list stops the cache sync of the cluster. The
-    # controller has no cluster-wide permission (README.md, "Permissions").
+    # controller has cluster-wide permission (README.md, "Permissions"), thus
+    # this setting has an effect only if a list is forbidden.
     resource.respectRBAC: normal
+    # The RBAC action `sync` deploys only the revision that the Application
+    # names. A sync to a different revision needs the action `override`. A
+    # rollback needs the action `rollback`. Unset, `sync` allows both when
+    # the automated sync of the Application is off (argo-cd v3.6 rbac.md).
+    application.sync.requireOverridePrivilegeForRevisionSync: "true"
+    server.rbac.rollback.enforce.enable: "true"
   params:
     # Envoy terminates TLS; the server is ClusterIP-only and ingress is
     # restricted to Gateway pods. OIDC provider TLS verification stays on.
@@ -50,12 +57,13 @@ dex:
 notifications:
   enabled: false
 controller:
-  # No cluster-wide permission. The chart default is all verbs on all
-  # resources. The operator binds a Role in each destination namespace and
-  # lists these namespaces in the cluster Secret (README.md, "Permissions").
+  # Cluster-wide permission. With `enabled: false` the chart gives the
+  # controller its default ClusterRole: all verbs on all resources. Argo CD
+  # deploys platform components, and these contain cluster-scoped objects
+  # (CRDs, ClusterRoles, namespaces). The AppProjects set the limit of each
+  # Application (README.md, "Permissions").
   clusterRoleRules:
-    enabled: true
-    rules: []
+    enabled: false
   networkPolicy:
     create: true
   # Metrics Service and ServiceMonitor of each component. Prometheus loads a
@@ -81,7 +89,8 @@ controller:
 server:
   # The chart default is get, patch and delete on all resources, and this
   # includes all Secrets. Cluster-wide, the server reads and updates only the
-  # Argo CD objects. A Role in each destination namespace gives the rest.
+  # Argo CD objects. A Role in a destination namespace gives the rest
+  # (README.md, "Permissions").
   clusterRoleRules:
     enabled: true
     rules:

@@ -17,6 +17,14 @@ primary_network_interface: "eth0"
 health:
   release_name_prefix: "h3xinfra-health"
 
+# Optional. Components that a GitOps tool (for example Argo CD) owns.
+# playbooks/stack-standup.yml skips the layer of each name in this list. The
+# default is an empty list: Ansible deploys each layer. Keep the list in
+# group_vars/all, because each host of a play must get the same list. The
+# names are in inventory/README.md.
+# gitops_owned:
+#   - kured
+
 # Optional. Number of K3s CoreDNS replicas (default 2). The replicas run
 # on different nodes. Set 1 to go back to the K3s default.
 # coredns:

@@ -2,6 +2,13 @@
 # Master playbook to orchestrate the complete K3s cluster setup
 # using the component-based directory structure
 
+# gitops_owned (inventory/README.md) lists the components that a GitOps tool
+# owns, for example Argo CD. The default is an empty list. Each import of a
+# cluster component below has one `when` line with the name of the
+# component. The name is the directory name without the number. The `when`
+# also applies to the kube-connect play that the layer imports. The node
+# layers (00-prep, 01-k3s) and the utilities (99-utils) have no such line.
+
 - import_playbook: 00-prep/standup.yml
 
 - import_playbook: 01-k3s/standup.yml
@@ -9,42 +16,57 @@
 # Cluster-wide PriorityClasses (platform-critical, app-background)
 # influence scheduling, preemption and eviction alongside resource requests.
 - import_playbook: 01-priorityclasses/standup.yml
+  when: "'priorityclasses' not in (gitops_owned | default([]))"
 
 - import_playbook: 02-cilium/standup.yml
+  when: "'cilium' not in (gitops_owned | default([]))"
 
 # CoreDNS (a K3s packaged add-on): two replicas on different nodes and a
 # PodDisruptionBudget. It runs after the CNI, so the new pod becomes ready.
+# It is part of the K3s configuration, thus it has no gitops_owned line.
 - name: Run CoreDNS with more than one replica
   import_playbook: 01-k3s/coredns.yml
 
 - import_playbook: 03-metallb/standup.yml
+  when: "'metallb' not in (gitops_owned | default([]))"
 
 - import_playbook: 04-health/standup.yml
+  when: "'health' not in (gitops_owned | default([]))"
 
 - import_playbook: 05-certmanager/standup.yml
+  when: "'certmanager' not in (gitops_owned | default([]))"
 
 - import_playbook: 06-externaldns/standup.yml
+  when: "'externaldns' not in (gitops_owned | default([]))"
 
 - import_playbook: 07-gateway/standup.yml
+  when: "'gateway' not in (gitops_owned | default([]))"
 
 - import_playbook: 08-smb/standup.yml
+  when: "'smb' not in (gitops_owned | default([]))"
 
 - import_playbook: 09-longhorn/standup.yml
+  when: "'longhorn' not in (gitops_owned | default([]))"
 
 # Rolling reboot orchestration. Deploys kured (Kubernetes Reboot Daemon)
 # which watches /var/run/reboot-required and drains+reboots one node at a
 # time when set. Depends on Longhorn's nodeDrainPolicy from 09-longhorn.
 - import_playbook: 10-kured/standup.yml
+  when: "'kured' not in (gitops_owned | default([]))"
 
 # Intel GPU device plugin: gives the iGPU of a node to pods (Plex hardware
 # transcoding) as the resource gpu.intel.com/i915.
 - import_playbook: 10-intel-gpu/standup.yml
+  when: "'intel-gpu' not in (gitops_owned | default([]))"
 
 # With mailu.external_workloads, another tool creates the Mailu namespace
 # after this stack. Run 10-mailu/standup.yml after that tool. The `when` also
 # applies to the kube-connect play on localhost, where `mailu` is not defined.
+# With mailu in gitops_owned, the other tool also owns the pre release.
 - import_playbook: 10-mailu/standup.yml
-  when: not (mailu.external_workloads | default(false) | bool)
+  when:
+    - not (mailu.external_workloads | default(false) | bool)
+    - "'mailu' not in (gitops_owned | default([]))"
 
 # Display cluster status
 - import_playbook: 99-utils/cluster-status.yml

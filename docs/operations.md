@@ -123,6 +123,10 @@ ansible k8s -m ansible.builtin.debug -a var=variable_name
 ansible-playbook playbooks/stack-standup.yml
 ```
 
+The stack skips each layer whose name is in the inventory list
+`gitops_owned`. A GitOps tool, for example Argo CD, owns these components.
+See the [inventory guide](../inventory/README.md).
+
 ### Tear Down Cluster
 
 Every teardown playbook stops at the start unless you give the confirmation phrase `-e confirm_destroy=yes-destroy-data`.
@@ -138,6 +142,10 @@ ansible-playbook playbooks/stack-teardown.yml -e confirm_destroy=yes-destroy-dat
 Use the directory of the layer that you need. Deploy its prerequisites in the
 order that [stack-standup.yml](../playbooks/stack-standup.yml) gives. Before you
 deploy a layer, read its guide for recovery, state and teardown constraints.
+
+WARNING: A direct run of a layer playbook does not read `gitops_owned`. Do
+not run the playbook of a layer that is in that list.
+
 For example:
 
 ```bash
