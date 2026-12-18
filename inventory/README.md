@@ -48,6 +48,10 @@ gitops_owned:
   - kured
 ```
 
+Write the value as a YAML list, also for one name. The playbooks do not check
+the type of the value. If the value is a string, the condition does a text
+search in that string. Then the stack can skip a layer with no message.
+
 Set the list in `group_vars/all/main.yml`. The condition applies to each play
 of a layer, and these plays run on different hosts. Each host must get the
 same list.
