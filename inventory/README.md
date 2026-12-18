@@ -98,3 +98,8 @@ Obey these rules:
   changes or removes the objects of the GitOps tool.
 - `stack-teardown.yml` does not read the list. It removes the layers and
   K3s from all nodes.
+- The condition also skips the cluster connection play of the layer
+  (`playbooks/99-utils/kube-connect.yml`). In `stack-standup.yml`,
+  `01-k3s/coredns.yml` has its own connection play and no condition. If a
+  play of your stack uses the kubeconfig, import
+  `99-utils/kube-connect.yml` before that play with no condition.

@@ -54,6 +54,15 @@ class GitopsOwned(unittest.TestCase):
         for path in ANSIBLE_ONLY:
             self.assertIn(path, imports)
 
+    def test_stack_connects_to_the_cluster_when_each_layer_is_skipped(self):
+        # A gitops_owned line also skips the kube-connect play of its layer.
+        # cluster-status.yml runs kubectl, thus one import with no line must
+        # connect to the cluster before it.
+        coredns = yaml.safe_load((PLAYBOOKS / "01-k3s/coredns.yml").read_text())
+        self.assertIn("../99-utils/kube-connect.yml", [play.get("import_playbook") for play in coredns])
+        imports = [play["import_playbook"] for play in STACK]
+        self.assertLess(imports.index("01-k3s/coredns.yml"), imports.index("99-utils/cluster-status.yml"))
+
     def test_default_is_that_ansible_deploys_each_component(self):
         runs = jinja2.Environment(undefined=jinja2.ChainableUndefined).compile_expression(line("kured"))
         # Not set: also the kube-connect play on localhost runs.
