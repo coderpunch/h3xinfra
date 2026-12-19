@@ -19,7 +19,7 @@ chart_versions:
 
   # Infrastructure - Security & Certs
   # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
-  cert_manager: "v1.21.3"
+  cert_manager: "v1.22.0"
   # renovate: datasource=docker depName=quay.io/keycloak/keycloak
   keycloak: "26.8.3"
   # Shared database operator, installed before Keycloak or Open WebUI clusters.
