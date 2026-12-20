@@ -229,6 +229,55 @@ in. Root cannot sign in with SSH. TCP, agent, X11 and Unix socket forwarding
 are off. Before the first run on a node, check that key login works for each
 account that you use. Also keep console access.
 
+### Connections That Stop After the TCP Handshake
+
+Some internet gateways drop the packets of some source ports. A new
+connection from such a port completes the TCP handshake or gets no SYN-ACK.
+Then no data comes back, and the client waits until its timeout. The
+connections before and after it work. Linux selects the local port of a new
+connection from `net.ipv4.ip_local_port_range` (32768-60999). Thus, only a
+small part of the connections fail.
+
+To find the bad ports, open many new connections. Record the local port of
+each connection that stops. Then make a test from each port of that list.
+
+To stop the use of these ports, set `ip_local_reserved_ports` in
+`group_vars/k3s_cluster/main.yml`. Use the format of the sysctl: port numbers
+and ranges, with commas between them. Write the ports from the lowest to
+the highest. Write adjacent ports as one range (a-b). Do not use spaces. The
+kernel shows the value in this form. In a different form, each run of
+`00-prep` reports a change. For example:
+
+```yaml
+ip_local_reserved_ports: "49152,51001-51020"
+```
+
+`00-prep` then sets `net.ipv4.ip_local_reserved_ports` on each node, now and
+in `/etc/sysctl.conf`. The value also applies to IPv6 sockets. If the
+inventory does not set the variable, or sets it to an empty value, `00-prep`
+does not change the sysctl. To run only this task of `00-prep`, use its tag:
+
+```bash
+ansible-playbook playbooks/00-prep/standup.yml --tags reserved-ports
+```
+
+The sysctl applies to one network namespace. The value of `00-prep` applies
+to the processes of the node: containerd (image pulls), K3s and apt. Each pod
+has its own network namespace. A pod that opens many connections to the
+internet must set the same value in `spec.securityContext.sysctls`.
+Kubernetes accepts this sysctl as safe, and Pod Security `baseline` allows it.
+
+A program can still bind a reserved port explicitly by its number. Thus, the
+value does not stop a server that listens on one of these ports.
+
+To remove the value, remove the variable. Then do these steps on each node.
+`00-prep` does not do them:
+
+1. Remove the line `net.ipv4.ip_local_reserved_ports` from `/etc/sysctl.conf`.
+2. Clear the current value of the kernel:
+   `sudo sysctl -w net.ipv4.ip_local_reserved_ports=""`. A reboot also
+   clears it.
+
 ### Logs
 
 ```bash
