@@ -65,7 +65,7 @@ image_versions:
   # Chart 2.8.0 defaults to 2024.06.58. Mailu ships 2024.06 security fixes as
   # image releases without a new chart, so pin the tag here (mailuVersion).
   # renovate: datasource=docker depName=ghcr.io/mailu/admin
-  mailu: "2024.06.80"
+  mailu: "2024.06.81"
   # ClamAV for Mailu, pinned by digest. Mailu's 2024.06 compose file uses the
   # current stable line (1.5); chart 2.8.0 still pins 1.4.
   # renovate: datasource=docker depName=docker.io/clamav/clamav-debian
@@ -74,7 +74,7 @@ image_versions:
   # extended release with security fixes until 2030-09-01; a renovate.json
   # rule keeps the updates on 8.2.
   # renovate: datasource=docker depName=docker.io/library/redis
-  mailu_redis: "8.2.13@sha256:6958cfe3442d4b115602fcba225504639ce0044f8839dd7f0923220ce9acfc15"
+  mailu_redis: "8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8"
   # Apache Tika for Mailu (attachment text for the full-text search), pinned
   # by index digest. Chart 2.8.0 pins a 3.2.3.0-full build from 2025-09. Tika 4
   # tags have three parts (4.2.0-full), so Renovate proposes only 3.x tags:
