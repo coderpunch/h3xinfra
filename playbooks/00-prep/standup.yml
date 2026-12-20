@@ -384,13 +384,15 @@
     # gateways drop the packets of some source ports. A connection from such
     # a port then stops after the TCP handshake, with no error. The bad ports
     # are a property of the gateway of the site. Thus, the inventory sets the
-    # list in ip_local_reserved_ports (for example "49152,51001-51020"). Not
-    # set or empty: this task does nothing. The value applies to the network
-    # namespace of the node (containerd, K3s, apt). A pod has a different
-    # network namespace and sets the value in spec.securityContext.sysctls.
-    # A program can still bind a reserved port by its number. The tag
-    # reserved-ports runs only this task (no other task of this play has a
-    # tag).
+    # list in ip_local_reserved_ports (for example "49152,51001-51020"). Write
+    # the ports from the lowest to the highest. Write adjacent ports as one
+    # range (a-b). Do not use spaces. The kernel shows the value in this form.
+    # In a different form, each run reports a change. Not set, null or empty:
+    # this task does nothing. The value applies to the network namespace of the
+    # node (containerd, K3s, apt). A pod has a different network namespace
+    # and sets the value in spec.securityContext.sysctls. A program can still
+    # bind a reserved port by its number. The tag reserved-ports runs only
+    # this task (no other task of this play has a tag).
     - name: Reserve local ports
       ansible.posix.sysctl:
         name: net.ipv4.ip_local_reserved_ports
@@ -398,7 +400,7 @@
         state: present
         sysctl_set: true
         reload: true
-      when: ip_local_reserved_ports | default('') | length > 0
+      when: ip_local_reserved_ports | default('', true) | string | length > 0
       tags: [reserved-ports]
 
     # kernel.kexec_load_disabled=1 blocks a load of a new kernel through

@@ -243,7 +243,10 @@ each connection that stops. Then make a test from each port of that list.
 
 To stop the use of these ports, set `ip_local_reserved_ports` in
 `group_vars/k3s_cluster/main.yml`. Use the format of the sysctl: port numbers
-and ranges, with commas between them. Put the lowest port first. For example:
+and ranges, with commas between them. Write the ports from the lowest to
+the highest. Write adjacent ports as one range (a-b). Do not use spaces. The
+kernel shows the value in this form. In a different form, each run of
+`00-prep` reports a change. For example:
 
 ```yaml
 ip_local_reserved_ports: "49152,51001-51020"

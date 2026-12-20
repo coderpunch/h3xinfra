@@ -119,7 +119,9 @@ class ReservedLocalPortsTests(unittest.TestCase):
     def test_task_runs_only_with_a_value(self):
         when = Environment().compile_expression(self.task["when"])
         self.assertFalse(when())
+        self.assertFalse(when(ip_local_reserved_ports=None))
         self.assertFalse(when(ip_local_reserved_ports=""))
+        self.assertTrue(when(ip_local_reserved_ports=49152))
         self.assertTrue(when(ip_local_reserved_ports="49152,51001-51020"))
 
     def test_tag_selects_only_this_task(self):
