@@ -68,6 +68,12 @@ apiserver_pod_security:
 # for ansible_user only.
 ssh_allow_users: []
 
+# Reserved local ports (playbooks/00-prep/standup.yml). Off when not set. The
+# kernel of each node does not select these ports for a new connection. Set
+# it only when the internet gateway of the site drops some source ports. See
+# docs/operations.md, "Connections That Stop After the TCP Handshake".
+# ip_local_reserved_ports: "49152,51001-51020"
+
 # Kubelet hardening (playbooks/01-k3s/standup.yml). Both default to false.
 # protect_kernel_defaults: the playbook pins and checks the kernel values that
 # the kubelet expects before the kubelet restarts.

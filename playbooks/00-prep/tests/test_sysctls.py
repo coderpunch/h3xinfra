@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import unittest
 
-from jinja2 import Template
+from jinja2 import Environment, Template
 import yaml
 
 
@@ -95,6 +95,50 @@ class KernelHardeningTests(unittest.TestCase):
         self.assertEqual(state.render({result: {"rc": 0}}), "absent")
         for rc in (1, 4):
             self.assertEqual(state.render({result: {"rc": rc}}), "present")
+
+
+class ReservedLocalPortsTests(unittest.TestCase):
+    """net.ipv4.ip_local_reserved_ports comes from the inventory.
+
+    The bad source ports are a property of the internet gateway of a site.
+    Without the variable, 00-prep does not touch the sysctl.
+    """
+
+    def setUp(self):
+        tasks = yaml.safe_load((PREP / "standup.yml").read_text())[0]["tasks"]
+        self.task = next(task for task in tasks if task["name"] == "Reserve local ports")
+
+    def test_task_sets_the_inventory_value(self):
+        self.assertEqual(self.task["ansible.posix.sysctl"], {
+            "name": "net.ipv4.ip_local_reserved_ports", "value": "{{ ip_local_reserved_ports }}",
+            "state": "present", "sysctl_set": True, "reload": True})
+        items = [name for name, _ in sysctl_items(yaml.safe_load((PREP / "standup.yml").read_text()))]
+        self.assertEqual(items.count("net.ipv4.ip_local_reserved_ports"), 1)
+        self.assertNotIn("net.ipv4.ip_local_port_range", items)
+
+    def test_task_runs_only_with_a_value(self):
+        when = Environment().compile_expression(self.task["when"])
+        self.assertFalse(when())
+        self.assertFalse(when(ip_local_reserved_ports=""))
+        self.assertTrue(when(ip_local_reserved_ports="49152,51001-51020"))
+
+    def test_tag_selects_only_this_task(self):
+        # --tags reserved-ports must run nothing else of 00-prep. Thus no
+        # other task of the play, or of the task files that it imports, has
+        # a tag (an "always" tag would also run).
+        self.assertEqual(self.task["tags"], ["reserved-ports"])
+        play = yaml.safe_load((PREP / "standup.yml").read_text())[0]
+        self.assertNotIn("tags", play)
+        tasks = list(play["tasks"])
+        for task in play["tasks"]:
+            if "ansible.builtin.import_tasks" in task:
+                tasks += yaml.safe_load((PREP / task["ansible.builtin.import_tasks"]).read_text())
+        tagged = [task["name"] for task in tasks for step in [task] + task.get("block", []) if "tags" in step]
+        self.assertEqual(tagged, ["Reserve local ports"])
+
+    def test_example_inventory_does_not_set_it(self):
+        inventory = PLAYBOOKS.parent / "inventory/production/group_vars/k3s_cluster/main.yml"
+        self.assertNotIn("ip_local_reserved_ports", yaml.safe_load(inventory.read_text()))
 
 
 if __name__ == "__main__":
