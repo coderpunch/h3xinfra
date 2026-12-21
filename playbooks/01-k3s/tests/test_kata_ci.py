@@ -22,10 +22,6 @@ PLAYBOOK = LAYER / "kata-ci.yml"
 TASKS = LAYER / "tasks" / "kata-ci.yml"
 GROUPS = {"server": ["s1", "s2", "s3"], "agent": ["a1"], "k3s_cluster": ["s1", "s2", "s3", "a1"]}
 RESTART_TASK = "Restart K3s to load the new configuration"
-KATA_VERSION = "4.4.0"
-# GitHub release metadata of kata-containers 4.4.0, asset
-# kata-static-4.4.0-amd64.tar.zst.
-KATA_SHA256 = "ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986"
 SHIM = "/opt/kata/runtime-rs/bin/containerd-shim-kata-v2"
 QEMU = "/opt/kata/bin/qemu-system-x86_64"
 VIRTIOFSD = "/opt/kata/libexec/virtiofsd"
@@ -70,16 +66,14 @@ class KataCiPlaybook(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.plays = load(PLAYBOOK)
-        cls.vars = cls.plays[1]["vars"]
+        cls.vars = cls.plays[0]["vars"]
         cls.own_tasks = load(TASKS)
         cls.tasks = flatten(TASKS)
 
-    def context(self, enabled=True, host="a1", state="active", live=..., release=True, check_mode=False,
-                **registered):
+    def context(self, enabled=True, host="a1", state="active", live=..., check_mode=False, **registered):
         """Render the play vars on host as Ansible would, then add the restart decision."""
         context = {"inventory_hostname": host, "groups": GROUPS, "ansible_check_mode": check_mode,
-                   "kata_ci_enabled": enabled, "kata_version": KATA_VERSION, "kata_sha256": KATA_SHA256,
-                   "kata_ci_release": {"stat": {"exists": release}}, **service_facts(state), **registered}
+                   "kata_ci_enabled": enabled, **service_facts(state), **registered}
         if state == "active":
             context["kata_ci_crictl_info"] = crictl_info(LIVE_RUNTIME if live is ... else live)
         else:
@@ -98,46 +92,9 @@ class KataCiPlaybook(unittest.TestCase):
         return environment(native=False).from_string(template).render(context)
 
 
-class ValidationTests(KataCiPlaybook):
-    def check(self, enabled=True, **values):
-        task = self.plays[0]["tasks"][0]
-        context = {"inventory_hostname": "a1", "kata_ci_enabled": enabled, **values}
-        if not when_true(task, context):
-            return None
-        return all(evaluate(c, **context) for c in task["ansible.builtin.assert"]["that"])
-
-    def test_valid_pins_pass(self):
-        self.assertIs(self.check(kata_version="4.4.0", kata_sha256=KATA_SHA256), True)
-        self.assertIs(self.check(kata_version="10.0.12", kata_sha256="0" * 64), True)
-
-    def test_invalid_pins_fail(self):
-        for values in ({}, {"kata_version": "4.4.0"}, {"kata_sha256": KATA_SHA256},
-                       {"kata_version": "4.4", "kata_sha256": KATA_SHA256},
-                       {"kata_version": "v4.4.0", "kata_sha256": KATA_SHA256},
-                       {"kata_version": "4.4.0'; rm -rf /; '", "kata_sha256": KATA_SHA256},
-                       {"kata_version": "4.4.0/../x", "kata_sha256": KATA_SHA256},
-                       {"kata_version": "4.4.0", "kata_sha256": KATA_SHA256.upper()},
-                       {"kata_version": "4.4.0", "kata_sha256": "sha256:" + KATA_SHA256},
-                       {"kata_version": "4.4.0", "kata_sha256": KATA_SHA256[:63]}):
-            with self.subTest(values=values):
-                self.assertIs(self.check(**values), False)
-
-    def test_disabled_nodes_need_no_pins(self):
-        for enabled in (False, "false", None):
-            with self.subTest(enabled=enabled):
-                self.assertIsNone(self.check(enabled=enabled))
-
-    def test_validation_runs_first_on_every_node(self):
-        play = self.plays[0]
-        self.assertEqual(play["hosts"], "k3s_cluster")
-        self.assertIs(play["any_errors_fatal"], True)
-        modules = {next(k for k in t if k.startswith("ansible.builtin.")) for t in play["tasks"]}
-        self.assertEqual(modules, {"ansible.builtin.assert"})
-
-
 class PlaybookTests(KataCiPlaybook):
     def test_servers_then_agents_one_at_a_time(self):
-        servers, agents = self.plays[1], self.plays[2]
+        servers, agents = self.plays
         self.assertEqual((servers["hosts"], agents["hosts"]), ("server", "agent"))
         for play in (servers, agents):
             with self.subTest(play=play["name"]):
@@ -153,31 +110,10 @@ class PlaybookTests(KataCiPlaybook):
         self.assertEqual(self.context(host="a1")["kata_ci_unit_name"], "k3s-agent")
         self.assertEqual(self.task("Read the K3s service state")["vars"], {"k3s_service_name": "{{ kata_ci_unit_name }}"})
 
-    def test_release_paths(self):
+    def test_runtime_paths(self):
         context = self.context()
-        self.assertEqual(context["kata_ci_release_dir"], "/opt/kata-releases/4.4.0")
-        self.assertEqual(context["kata_ci_archive"], "/opt/kata-releases/kata-static-4.4.0-amd64.tar.zst")
-        self.assertEqual(context["kata_ci_url"], "https://github.com/kata-containers/kata-containers/releases/"
-                                                 "download/4.4.0/kata-static-4.4.0-amd64.tar.zst")
-        self.assertEqual((context["kata_ci_shim"], context["kata_ci_qemu"], context["kata_ci_virtiofsd"],
-                          context["kata_ci_config"]), (SHIM, QEMU, VIRTIOFSD, QEMU_CONFIG))
+        self.assertEqual((context["kata_ci_shim"], context["kata_ci_config"]), (SHIM, QEMU_CONFIG))
         self.assertEqual(context["kata_ci_containerd_dropin"], CONTAINERD_DROPIN)
-        # The shim canonicalizes the configuration path and reads config.d
-        # next to the real file: inside the release, not under /opt/kata.
-        real_config = QEMU_CONFIG.replace("/opt/kata/", "/opt/kata-releases/4.4.0/", 1)
-        self.assertEqual(context["kata_ci_kata_dropin"],
-                         str(Path(real_config).parent / "config.d" / "50-h3xinfra-kata-ci.toml"))
-
-    def test_checked_files_are_the_files_of_the_runtime(self):
-        task = self.task("Read the Kata files of the kata-ci runtime")
-        files = ["/opt/kata/" + item for item in task["loop"]]
-        for path in (SHIM, QEMU, VIRTIOFSD, QEMU_CONFIG):
-            with self.subTest(path=path):
-                self.assertIn(path, files)
-        # The kernel and image that the shipped QEMU configuration names.
-        self.assertIn("/opt/kata/share/kata-containers/vmlinux.container", files)
-        self.assertIn("/opt/kata/share/kata-containers/kata-containers.img", files)
-        self.assertIs(task["ansible.builtin.stat"]["follow"], True)
 
     def test_read_only_commands_never_report_changes(self):
         for task in self.tasks:
@@ -268,7 +204,7 @@ class CheckTests(KataCiPlaybook):
     def test_checks_come_before_the_first_change(self):
         # The changes on a node with kata_ci_enabled. The rollback removal
         # runs only without it.
-        context = self.context(release=False)
+        context = self.context()
         changes = [i for i, t in enumerate(self.tasks)
                    if any(k in t for k in ("ansible.builtin.apt", "ansible.builtin.file", "ansible.builtin.get_url",
                                            "ansible.builtin.shell", "ansible.builtin.copy",
@@ -279,81 +215,39 @@ class CheckTests(KataCiPlaybook):
             with self.subTest(check=name):
                 self.assertLess(self.index(name), min(changes))
 
-    def test_free_space(self):
-        name = "Refuse the download with less than 10 GiB free under /opt"
-        for avail, ok in (("10240", True), ("51200", True), ("10239", False)):
-            with self.subTest(avail=avail):
-                free = {"stdout_lines": ["Avail", avail]}
-                self.assertIs(self.assert_task(name, release=False, kata_ci_free=free), ok)
-        self.assertEqual(self.task("Read the free disk space under /opt")["ansible.builtin.command"]["argv"],
-                         ["df", "--output=avail", "--block-size=1M", "/opt"])
-
 
 class InstallTests(KataCiPlaybook):
-    DOWNLOAD_STEPS = ("Read the free disk space under /opt", "Refuse the download with less than 10 GiB free under /opt",
-                      "Install zstd for the Kata release archive", "Download the Kata release archive")
+    def test_only_the_plan_selects_a_release(self):
+        source = PLAYBOOK.read_text() + TASKS.read_text()
+        self.assertNotIn("kata_version", source)
+        self.assertNotIn("kata_sha256", source)
+        for task in self.own_tasks:
+            self.assertNotIn("ansible.builtin.get_url", task)
+            self.assertNotIn("ansible.builtin.shell", task)
+            self.assertNotIn("h3x-kata-install", str(task.get("ansible.builtin.command", "")))
+            self.assertNotEqual(task.get("ansible.builtin.file", {}).get("state"), "link")
 
-    def test_download_only_without_the_release(self):
-        for name in self.DOWNLOAD_STEPS:
-            with self.subTest(task=name):
-                self.assertTrue(when_true(self.task(name), self.context(release=False,
-                                                                         kata_ci_free={"stdout_lines": ["Avail", "51200"]})))
-                self.assertFalse(when_true(self.task(name), self.context(release=True)))
-
-    def test_download_checks_the_pinned_sha256(self):
-        get_url = self.task("Download the Kata release archive")["ansible.builtin.get_url"]
-        self.assertEqual(get_url["url"], "{{ kata_ci_url }}")
-        self.assertEqual(get_url["dest"], "{{ kata_ci_archive }}")
-        self.assertEqual(self.render(get_url["checksum"], self.context()), "sha256:" + KATA_SHA256)
-
-    def test_extraction_is_complete_or_absent(self):
-        task = self.task("Extract the Kata release")
-        shell = task["ansible.builtin.shell"]
-        self.assertEqual(shell["creates"], "{{ kata_ci_release_dir }}")
-        script = self.render(shell["cmd"], self.context())
-        lines = [line for line in script.splitlines() if line]
-        self.assertEqual(lines[0], "set -eu")
-        self.assertIn("tar --zstd -xf '/opt/kata-releases/kata-static-4.4.0-amd64.tar.zst' "
-                      "-C '/opt/kata-releases/4.4.0.partial' --no-same-owner --strip-components=3 ./opt/kata", lines)
-        self.assertEqual(lines[-1], "mv '/opt/kata-releases/4.4.0.partial' '/opt/kata-releases/4.4.0'")
-        self.assertLess(self.index("Download the Kata release archive"), self.index("Extract the Kata release"))
-        self.assertLess(self.index("Extract the Kata release"), self.index("Remove the Kata release archive"))
-
-    def test_release_files_are_checked_before_use(self):
-        verify = self.task("Refuse a Kata release without these files")
-        results = [{"item": "bin/qemu-system-x86_64", "stat": {"exists": True}},
-                   {"item": "libexec/virtiofsd", "stat": {"exists": False}}]
-        context = self.context(kata_ci_files={"results": results})
-        self.assertFalse(evaluate(verify["ansible.builtin.assert"]["that"], **context))
-        results[1]["stat"]["exists"] = True
-        self.assertTrue(evaluate(verify["ansible.builtin.assert"]["that"], **context))
-        first_use = min(self.index(n) for n in ("Create the config.d directory of the Kata release",
-                                                "Write the Kata hardening drop-in", "Point /opt/kata to the Kata release",
-                                                "Write the containerd drop-in for the kata-ci runtime"))
-        self.assertLess(self.index("Refuse a Kata release without these files"), first_use)
-
-    def test_symlink_after_the_hardening_dropin(self):
-        link = self.task("Point /opt/kata to the Kata release")["ansible.builtin.file"]
-        self.assertEqual(link, {"src": "{{ kata_ci_release_dir }}", "dest": "/opt/kata", "state": "link"})
-        self.assertLess(self.index("Write the Kata hardening drop-in"), self.index("Point /opt/kata to the Kata release"))
-        self.assertLess(self.index("Point /opt/kata to the Kata release"),
-                        self.index("Write the containerd drop-in for the kata-ci runtime"))
-
-    def test_check_mode_skips_the_files_of_a_missing_release(self):
-        for name in ("Read the Kata files of the kata-ci runtime", "Refuse a Kata release without these files",
-                     "Create the config.d directory of the Kata release", "Write the Kata hardening drop-in",
-                     "Point /opt/kata to the Kata release"):
-            task = self.task(name)
-            with self.subTest(task=name):
-                self.assertTrue(when_true(task, self.context(release=False)))
-                self.assertTrue(when_true(task, self.context(release=True, check_mode=True)))
-                self.assertFalse(when_true(task, self.context(release=False, check_mode=True)))
+    def test_installer_on_enabled_nodes(self):
+        tools = self.task("Install the tools for the Kata release archive")
+        self.assertEqual(tools["ansible.builtin.apt"], {"name": ["curl", "zstd"], "state": "present"})
+        directory = self.task("Create the Kata releases directory")["ansible.builtin.file"]
+        self.assertEqual(directory, {"path": "/opt/kata-releases", "state": "directory",
+                                     "owner": "root", "group": "root", "mode": "0755"})
+        install = self.task("Install the Kata release script")
+        self.assertEqual(install["ansible.builtin.copy"], {
+            "src": "files/h3x-kata-install", "dest": "/usr/local/sbin/h3x-kata-install",
+            "owner": "root", "group": "root", "mode": "0755",
+        })
+        for task in (tools, install, self.task("Write the Kata hardening file for new releases"),
+                     self.task("Create the Kata releases directory")):
+            with self.subTest(task=task["name"]):
+                self.assertTrue(when_true(task, self.context()))
+                self.assertFalse(when_true(task, self.context(enabled=False)))
 
     def test_dropin_directories_are_created_first(self):
-        # The release archive has no config.d directory, and K3s does not
-        # create config-v3.toml.d. copy fails when the directory is missing.
         context = self.context()
-        copies = [i for i, t in enumerate(self.tasks) if "ansible.builtin.copy" in t]
+        copies = [i for i, task in enumerate(self.tasks)
+                  if "ansible.builtin.copy" in task and task["name"] != "Install the Kata release script"]
         self.assertEqual(len(copies), 2)
         for i in copies:
             copy = self.tasks[i]
@@ -377,10 +271,11 @@ class InstallTests(KataCiPlaybook):
 
 class KataDropinTests(KataCiPlaybook):
     def test_hardening_settings(self):
-        copy = self.task("Write the Kata hardening drop-in")["ansible.builtin.copy"]
-        self.assertEqual(copy["dest"], "{{ kata_ci_kata_dropin }}")
+        copy = self.task("Write the Kata hardening file for new releases")["ansible.builtin.copy"]
+        self.assertEqual(copy["dest"], "/etc/h3xinfra/kata-ci-hardening.toml")
+        self.assertEqual(copy["src"], "files/kata-ci-hardening.toml")
         self.assertEqual((copy["owner"], copy["group"], copy["mode"]), ("root", "root", "0644"))
-        rendered = self.render(copy["content"], self.context())
+        rendered = (LAYER / copy["src"]).read_text()
         self.assertTrue(rendered.startswith("# Managed by h3xinfra"))
         self.assertEqual(tomllib.loads(rendered), {
             "hypervisor": {"qemu": {

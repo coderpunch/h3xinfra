@@ -10,6 +10,20 @@ check stay in place.
 
 # K3s Install
 
+A new node gets the inventory version (`k3s_version`). On each node that
+has K3s, `standup.yml` reads `k3s --version` first. It gives that version
+to the install roles. Only the upgrade Plans change the version.
+
+- If the binary is absent but a service file or restart state exists,
+  the run stops. An error or an unknown version format also stops the run.
+  The install roles must find `k3s` at `/usr/local/bin/k3s`.
+- Do not override `k3s_version` or `skip_download` on the command line.
+  Do not set `airgap_dir` for a node that has K3s. The airgap role copies
+  the binary directly.
+- Keep the upgrade Plans idle during the run. After a Plan changes the
+  binary, its checksum differs from the restart state. Thus, the next
+  Ansible run can restart K3s at the same version.
+
 `standup.yml` runs the roles of the pinned `k3s.orchestration` collection. It
 uses the order of `playbooks/site.yml` in the collection:
 
@@ -304,7 +318,7 @@ ssh ansible@<control-plane node> sudo h3x-freeze "reason"
 - `h3x-freeze` does not stop unattended-upgrades (packages only, no reboot).
   It does not stop Renovate merges (they change only Git).
 - Until the cluster has the system-upgrade-controller, `h3x-freeze` and
-  `h3x-unfreeze` print an error for it. This is expected.
+  `h3x-unfreeze` print an error for it.
 
 To test the scripts without a cluster, run the unit tests of this layer:
 `python3 -m unittest discover -s playbooks/01-k3s/tests -v`.
@@ -756,74 +770,37 @@ privileges for it.
 
 # Kata Containers for CI Pods
 
-`kata-ci.yml` installs Kata Containers on a node and adds the containerd
-runtime `kata-ci`. A pod with a RuntimeClass for the handler `kata-ci` runs
-in its own QEMU virtual machine. The runtime is for CI runner pods. A
-privileged container in such a pod, for example `dockerd`, gets root access
-only in its virtual machine.
+`kata-ci.yml` prepares the node for Kata Containers. It adds the
+`kata-ci` handler to containerd. The `kata` Plan of the
+system-upgrade-controller installs the release. This layer does not create
+the Plan, the RuntimeClass, the node label or the pods.
 
-This layer installs only the runtime on the nodes. The RuntimeClass, the
-node label and the pods are not in this layer.
+A pod with a RuntimeClass for the handler `kata-ci` runs in its own QEMU
+virtual machine. The runtime is for CI runner pods. A privileged container
+in such a pod, for example `dockerd`, gets root access only in its virtual
+machine.
 
 A Kata pod gets to a Service only through the per-packet LB of Cilium.
 `playbooks/02-cilium` limits socket LB to the host network namespace for this
 reason. See
 [Socket LB and Pods](../02-cilium/KUBE-PROXY-REPLACEMENT.md#socket-lb-and-pods).
 
-These inventory variables control the playbook:
-
-| Variable | Effect |
-| --- | --- |
-| `kata_ci_enabled` | `true` installs Kata on the node and adds the `kata-ci` runtime. Set it in the `host_vars` of the node. The default is `false`. With `false`, the playbook removes the runtime. |
-| `kata_version` | The Kata version, for example `4.4.0`. The playbook needs it on each node with `kata_ci_enabled: true`. |
-| `kata_sha256` | The SHA-256 of `kata-static-<kata_version>-amd64.tar.zst`. The playbook needs it on each node with `kata_ci_enabled: true`. |
-
-This example installs Kata 4.4.0 on one node:
-
-```yaml
-# group_vars/all: the version and the SHA-256 of its release archive
-kata_version: "4.4.0"
-kata_sha256: "ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986"
-
-# host_vars of the node
-kata_ci_enabled: true
-```
-
-Take `kata_sha256` from the GitHub release metadata of the version. This
-command prints it:
-
-```sh
-gh release view 4.4.0 --repo kata-containers/kata-containers --json assets \
-  --jq '.assets[] | select(.name == "kata-static-4.4.0-amd64.tar.zst") | .digest'
-```
-
-The playbook checks both variables on all nodes before it changes a node.
-`kata_version` must have the form `<major>.<minor>.<patch>`. `kata_sha256`
-must have 64 lowercase hexadecimal characters.
+Set `kata_ci_enabled: true` in the `host_vars` of each node that needs the
+runtime. The default is `false`. With `false`, the playbook removes the
+containerd drop-in.
 
 ## Installation Steps
 
-On a node with `kata_ci_enabled: true`, the playbook does these steps:
+On a node with `kata_ci_enabled: true`, the playbook does these steps.
 
 1. It checks that the node is `x86_64` and has `/dev/kvm`. If K3s runs, it
-   also checks that containerd has version 2.3 or later. Kata 4.4 needs
-   containerd 2.3. K3s v1.37.2 contains containerd 2.3.7.
-2. If the release is not on the node, it checks that `/opt` has 10 GiB of
-   free space. The archive of Kata 4.4.0 has approximately 1 GiB. The release
-   files use approximately 2.1 GiB.
-3. It installs the `zstd` package. Then it downloads the release archive from
-   GitHub. It verifies the SHA-256 of the archive against `kata_sha256`.
-4. It extracts the archive to `/opt/kata-releases/<kata_version>` and deletes
-   the archive. The release contains the runtime-rs shim, QEMU, `virtiofsd`,
-   the guest kernel and the guest image. The release directory appears only
-   after a complete extraction.
-5. It writes the hardening drop-in of Kata into the release. See
-   [Kata Settings](#kata-settings). The release archive has no `config.d`
-   directory, so the playbook creates it first.
-6. It points the symlink `/opt/kata` to the release.
-7. It loads the kernel modules `vhost_vsock` and `vhost_net`. It also writes
+   also checks that containerd has version 2.3 or later.
+2. It installs `curl` and `zstd`. It prepares `/opt/kata-releases`.
+3. It writes `/etc/h3xinfra/kata-ci-hardening.toml` and
+   `/usr/local/sbin/h3x-kata-install`. It does not run the script.
+4. It loads the kernel modules `vhost_vsock` and `vhost_net`. It also writes
    them to `/etc/modules-load.d`. Thus, the node loads them at each boot.
-8. It writes the containerd drop-in
+5. It writes the containerd drop-in
    `/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/50-kata-ci.toml`.
    K3s does not create the directory `config-v3.toml.d`, so the playbook
    creates it first.
@@ -844,15 +821,48 @@ drop-in sets these values for the `kata-ci` runtime:
 The drop-in has `version = 3`. containerd reads an imported file without a
 version as a version 1 file.
 
+## Kata Releases
+
+The Plan runs `/usr/local/sbin/h3x-kata-install <version> <sha256>` as root
+on each selected node. It supplies the version and the SHA-256 of
+`kata-static-<version>-amd64.tar.zst`. The version must have the form
+`<major>.<minor>.<patch>`. The SHA-256 must have 64 lowercase hexadecimal
+characters.
+
+For a new release the script checks for 10 GiB of free space. It downloads
+the release from GitHub and checks the SHA-256 before extraction. It
+checks the shim, QEMU, `virtiofsd`, the QEMU configuration, the guest kernel
+and the guest image. It writes the [Kata settings](#kata-settings) before
+it moves the release to `/opt/kata-releases/<version>`.
+
+For a release that exists, the script checks the six files and compares
+the hardening file. It rejects extra TOML files in `config.d`. It does not
+download the archive, verify its SHA-256 again or change the release.
+The script sets the symlink `/opt/kata` to the release in one step.
+It does not restart K3s. For rollback, set the Plan to the previous
+release. Keep the old release while a pod uses it.
+
+On a new node, wait for the Plan before you start a CI pod. For a
+cluster without the Plan, run the script on the node. This example
+uses the release of Kata 4.4.0.
+
+```sh
+sudo /usr/local/sbin/h3x-kata-install 4.4.0 ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986
+readlink /opt/kata
+```
+
+The result must be `/opt/kata-releases/4.4.0`.
+
 ## Kata Settings
 
 The shim reads `configuration-qemu-runtime-rs.toml` at each pod start. It
 merges the files of the `config.d` directory next to that file into it. The
-shim resolves the symlinks in the path first. Thus, the playbook writes the
+shim resolves the symlinks in the path first. Thus, the script writes the
 drop-in to
-`/opt/kata-releases/<kata_version>/share/defaults/kata-containers/runtime-rs/config.d/50-h3xinfra-kata-ci.toml`.
-Each release gets its own copy before `/opt/kata` points to it. A change of
-this drop-in needs no restart.
+`/opt/kata-releases/<version>/share/defaults/kata-containers/runtime-rs/config.d/50-h3xinfra-kata-ci.toml`.
+Each release gets its own copy before `/opt/kata` points to it. If you
+change the hardening file, check each old copy before rollback. The
+script stops if the files differ.
 
 | Key | Value | Effect |
 | --- | --- | --- |
@@ -895,11 +905,6 @@ After the restart, the playbook checks these items:
 - The containerd that runs has the `kata-ci` runtime with the values of the
   drop-in. On the other nodes, it has no `kata-ci` runtime.
 
-A new `kata_version` installs a new release and points `/opt/kata` to it.
-This change needs no K3s restart. New pods use the new release. Pods that run
-keep their release. The playbook does not delete old releases. When no pod
-uses an old release, delete its directory by hand.
-
 `standup.yml` imports `kata-ci.yml` before the K3s install, as it imports
 `registries.yml`. A new node thus has the drop-in at the first start of K3s.
 After the install, a new cluster has no CNI. Then a node cannot become Ready
@@ -907,11 +912,10 @@ after a restart. To deploy only this change, run this command from the root
 of the repository:
 
 ```sh
-ansible-playbook playbooks/01-k3s/kata-ci.yml
+ansible-playbook playbooks/01-k3s/kata-ci.yml --forks 1
 ```
 
-`--check` shows the nodes that a real run restarts. In check mode, the
-playbook does not download or extract the release.
+`--check` shows the nodes that a real run restarts.
 
 Enable Kata on one node first. Then start a test pod with the `kata-ci`
 RuntimeClass on that node. Make sure that the pod starts before you enable
@@ -921,8 +925,9 @@ Kata on the next node.
 
 1. Stop the pods that use the `kata-ci` RuntimeClass on the node. Make sure
    that no new pod with this RuntimeClass can start on the node.
-2. Set `kata_ci_enabled: false` for the node, or remove the variable.
-3. Run `ansible-playbook playbooks/01-k3s/kata-ci.yml`. It removes the
+2. Remove the node from the Kata Plan. Set `kata_ci_enabled: false` for
+   the node, or remove the variable.
+3. Run `ansible-playbook playbooks/01-k3s/kata-ci.yml --forks 1`. It removes the
    containerd drop-in and restarts K3s on the node.
 
 The playbook removes the drop-in before it checks the K3s service. Thus, the
@@ -931,9 +936,10 @@ at the service check. systemd starts K3s again without the drop-in. If K3s
 shows `failed`, start it with `systemctl restart k3s-agent` (`k3s` on a
 control-plane node). Then run the playbook again.
 
-The playbook does not remove `/opt/kata`, `/opt/kata-releases` or the module
-files in `/etc/modules-load.d`. Without the containerd drop-in, containerd
-does not use them. To remove them, delete them by hand.
+The playbook keeps the script, the hardening file, `/opt/kata`,
+`/opt/kata-releases` and the module files in `/etc/modules-load.d`.
+Without the containerd drop-in, containerd does not use them.
+To remove them, delete them by hand.
 
 ## Upstream Facts
 
