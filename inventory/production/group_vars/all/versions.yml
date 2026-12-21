@@ -21,7 +21,7 @@ chart_versions:
   # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
   cert_manager: "v1.21.3"
   # renovate: datasource=docker depName=quay.io/keycloak/keycloak
-  keycloak: "26.8.3"
+  keycloak: "26.8.4"
   # Shared database operator, installed before Keycloak or Open WebUI clusters.
   # renovate: datasource=helm depName=cloudnative-pg registryUrl=https://cloudnative-pg.github.io/charts
   cloudnative_pg: "0.29.2"
@@ -60,7 +60,7 @@ image_versions:
   # so every instance runs the same build. Upstream froze the bare 18 / 18.x
   # tags; keep the <minor>-standard-trixie form.
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
-  postgresql: "18.7-standard-trixie@sha256:4c7059a6c3e560e40347075e8a929c6a62aa3ca87daa0b7d53129f90212de6d5"
+  postgresql: "18.7-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54"
   # Mailu images (admin, front, postfix, dovecot, rspamd, webmail, oletools).
   # Chart 2.8.0 defaults to 2024.06.58. Mailu ships 2024.06 security fixes as
   # image releases without a new chart, so pin the tag here (mailuVersion).
