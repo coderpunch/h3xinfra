@@ -1,0 +1,164 @@
+---
+# Run after K3s, the CNI, kata-ci.yml and the first Kata release.
+# Remove the label before removal of the runtime. Do not import this play
+# into standup.yml. There is no Kubernetes API during initial preparation.
+- name: Set the Kata CI scheduling label on each selected node
+  hosts: k3s_cluster
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  vars:
+    kata_ci_label: h3xinfra.io/kata-ci
+    kata_ci_on: "{{ kata_ci_enabled | default(false) | bool }}"
+    kata_ci_node: "{{ kata_ci_before.stdout | from_json }}"
+    kata_ci_labels: "{{ kata_ci_node.metadata.labels | default({}) }}"
+    kata_ci_change: "{{ (kata_ci_label in kata_ci_labels) != kata_ci_on }}"
+  tasks:
+    - name: Require a boolean for the Kata switch
+      ansible.builtin.assert:
+        that: kata_ci_enabled is undefined or kata_ci_enabled is boolean
+        quiet: true
+
+    - name: Read the local node name
+      ansible.builtin.command: hostname
+      register: kata_ci_hostname
+      check_mode: false
+      changed_when: false
+
+    - name: Match the local name to the host
+      ansible.builtin.assert:
+        that: kata_ci_hostname.stdout == inventory_hostname_short
+        quiet: true
+
+    - name: Read the boot ID of this host
+      ansible.builtin.command: cat /proc/sys/kernel/random/boot_id
+      register: kata_ci_boot
+      check_mode: false
+      changed_when: false
+
+    - name: Read the Node from the API server
+      ansible.builtin.command: &read_node
+        argv: [k3s, kubectl, get, node, "{{ kata_ci_hostname.stdout }}", -o, json]
+      delegate_to: "{{ groups['server'][0] }}"
+      register: kata_ci_before
+      check_mode: false
+      changed_when: false
+      no_log: true
+
+    - name: Check the host identity and the current label
+      ansible.builtin.assert:
+        that:
+          - kata_ci_node.metadata.name == kata_ci_hostname.stdout
+          - kata_ci_node.status.nodeInfo.bootID == kata_ci_boot.stdout
+          - kata_ci_label not in kata_ci_labels or kata_ci_labels[kata_ci_label] == 'true'
+          - kata_ci_label not in kata_ci_labels or kata_ci_enabled is defined
+        fail_msg: >-
+          Check the node name, boot ID and label. To remove a label, set
+          kata_ci_enabled to false explicitly on this host.
+        quiet: true
+
+    - name: Check that this node can start a Kata pod
+      when: kata_ci_on
+      block:
+        - name: Require a Ready amd64 node
+          ansible.builtin.assert:
+            that:
+              - kata_ci_node.status.nodeInfo.architecture == 'amd64'
+              - >-
+                kata_ci_node.status.conditions | selectattr('type', 'equalto', 'Ready')
+                | map(attribute='status') | list == ['True']
+            quiet: true
+
+        - name: Check KVM and the installed Kata release
+          ansible.builtin.shell:
+            executable: /bin/bash
+            cmd: |
+              set -euo pipefail
+              [[ -c /dev/kvm && -L /opt/kata ]]
+              release=$(readlink /opt/kata)
+              [[ $release =~ ^/opt/kata-releases/[0-9]+[.][0-9]+[.][0-9]+$ ]]
+              [[ $(realpath -e /opt/kata) == "$release" ]]
+              config=share/defaults/kata-containers/runtime-rs
+              for file in runtime-rs/bin/containerd-shim-kata-v2 bin/qemu-system-x86_64 libexec/virtiofsd \
+                          "$config/configuration-qemu-runtime-rs.toml" \
+                          share/kata-containers/vmlinux.container share/kata-containers/kata-containers.img; do
+                [[ -f $release/$file && -s $release/$file && $(realpath -e "$release/$file") == "$release/"* ]]
+              done
+              [[ -x $release/runtime-rs/bin/containerd-shim-kata-v2 && -x $release/bin/qemu-system-x86_64 ]]
+              [[ -x $release/libexec/virtiofsd && $(realpath -e "$release/$config") == "$release/$config" ]]
+              dir=$release/$config/config.d
+              set -- "$dir/"*.toml
+              [[ $# == 1 && $1 == "$dir/50-h3xinfra-kata-ci.toml" && ! -L $1 && ! -L $dir ]]
+              [[ -s /etc/h3xinfra/kata-ci-hardening.toml ]]
+              cmp -s /etc/h3xinfra/kata-ci-hardening.toml "$1"
+          check_mode: false
+          changed_when: false
+
+        - name: Read the containerd runtime on this host
+          ansible.builtin.command:
+            argv: [k3s, crictl, info, -o, json]
+          register: kata_ci_info
+          check_mode: false
+          changed_when: false
+          no_log: true
+
+        - name: Require the Kata handler from kata-ci.yml
+          vars:
+            kata_ci_handler: "{{ (kata_ci_info.stdout | from_json).config.containerd.runtimes['kata-ci'] }}"
+          ansible.builtin.assert:
+            that:
+              - kata_ci_handler.runtimeType == 'io.containerd.kata.v2'
+              - kata_ci_handler.runtimePath == '/opt/kata/runtime-rs/bin/containerd-shim-kata-v2'
+              - >-
+                kata_ci_handler.options.ConfigPath ==
+                '/opt/kata/share/defaults/kata-containers/runtime-rs/configuration-qemu-runtime-rs.toml'
+              - kata_ci_handler.privileged_without_host_devices is true
+              - not kata_ci_handler.PodAnnotations | default([])
+              - not kata_ci_handler.ContainerAnnotations | default([])
+            quiet: true
+
+    - name: Report a label change in check mode
+      ansible.builtin.debug:
+        msg: "{{ 'Add' if kata_ci_on else 'Remove' }} the Kata label on {{ kata_ci_hostname.stdout }}"
+      changed_when: true
+      when:
+        - ansible_check_mode
+        - kata_ci_change
+
+    - name: Change only the Kata label on the checked Node revision
+      when:
+        - not ansible_check_mode
+        - kata_ci_change
+      block:
+        - name: Set or remove the label with the existing field manager
+          ansible.builtin.command:
+            argv:
+              - k3s
+              - kubectl
+              - label
+              - node
+              - "{{ kata_ci_hostname.stdout }}"
+              - "{{ kata_ci_label }}{{ '=true' if kata_ci_on else '-' }}"
+              - "--resource-version={{ kata_ci_node.metadata.resourceVersion }}"
+              - --field-manager=h3xinfra-kata-ci
+          delegate_to: "{{ groups['server'][0] }}"
+          changed_when: true
+
+        - name: Read the Node after the change
+          ansible.builtin.command: *read_node
+          delegate_to: "{{ groups['server'][0] }}"
+          register: kata_ci_after
+          changed_when: false
+          no_log: true
+
+        - name: Check the identity and the label after the change
+          vars:
+            kata_ci_result: "{{ kata_ci_after.stdout | from_json }}"
+          ansible.builtin.assert:
+            that:
+              - kata_ci_result.metadata.uid == kata_ci_node.metadata.uid
+              - >-
+                kata_ci_result.metadata.labels.get(kata_ci_label) == 'true'
+                if kata_ci_on else kata_ci_label not in kata_ci_result.metadata.labels
+            quiet: true
