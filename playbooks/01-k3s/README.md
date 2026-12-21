@@ -772,8 +772,9 @@ privileges for it.
 
 `kata-ci.yml` prepares the node for Kata Containers. It adds the
 `kata-ci` handler to containerd. The `kata` Plan of the
-system-upgrade-controller installs the release. This layer does not create
-the Plan, the RuntimeClass, the node label or the pods.
+system-upgrade-controller updates the release. The separate playbook
+`kata-ci-labels.yml` sets the node label `h3xinfra.io/kata-ci=true`.
+This layer does not create the Plan, the RuntimeClass or the pods.
 
 A pod with a RuntimeClass for the handler `kata-ci` runs in its own QEMU
 virtual machine. The runtime is for CI runner pods. A privileged container
@@ -842,9 +843,10 @@ The script sets the symlink `/opt/kata` to the release in one step.
 It does not restart K3s. For rollback, set the Plan to the previous
 release. Keep the old release while a pod uses it.
 
-On a new node, wait for the Plan before you start a CI pod. For a
-cluster without the Plan, run the script on the node. This example
-uses the release of Kata 4.4.0.
+On a new node, install the first release before you add the label.
+The Plan and the RuntimeClass select nodes with the same label.
+A node with no label gets no Plan Job. Use the approved version and
+checksum for the cluster. This example uses the release of Kata 4.4.0.
 
 ```sh
 sudo /usr/local/sbin/h3x-kata-install 4.4.0 ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986
@@ -917,18 +919,49 @@ ansible-playbook playbooks/01-k3s/kata-ci.yml --forks 1
 
 `--check` shows the nodes that a real run restarts.
 
-Enable Kata on one node first. Then start a test pod with the `kata-ci`
-RuntimeClass on that node. Make sure that the pod starts before you enable
-Kata on the next node.
+## Kata Node Label
+
+Use `kata-ci-labels.yml` only after the previous tool releases the label.
+Keep the upgrade Plans idle during the change. The first server must
+have access to the Kubernetes API. The node name must be the short
+name of its inventory host.
+
+1. Set `kata_ci_enabled: true` for the host. Run `kata-ci.yml` on this host.
+2. Wait for K3s and the CNI. Check that the node is Ready.
+3. Check the [Kata release](#kata-releases) on the node. Install the first
+   release if necessary.
+4. Set `host` to the inventory name of the node. Check the proposed change.
+
+   ```sh
+   ansible-playbook playbooks/01-k3s/kata-ci-labels.yml --limit "${host:?}" --forks 1 --check
+   ```
+
+5. If the check passes, set the label. Check the list of nodes.
+
+   ```sh
+   ansible-playbook playbooks/01-k3s/kata-ci-labels.yml --limit "${host:?}" --forks 1
+   kubectl get nodes -l h3xinfra.io/kata-ci=true
+   ```
+
+6. Start a test pod with the `kata-ci` RuntimeClass on this node.
+   Check that the pod starts before you enable Kata on the next node.
+
+The playbook checks the boot ID, KVM, the release files, the hardening
+file and the containerd handler. It keeps a correct label. If the Node
+changes before the write, repeat the check before you try again.
 
 ## Kata Removal
 
-1. Stop the pods that use the `kata-ci` RuntimeClass on the node. Make sure
-   that no new pod with this RuntimeClass can start on the node.
-2. Remove the node from the Kata Plan. Set `kata_ci_enabled: false` for
-   the node, or remove the variable.
-3. Run `ansible-playbook playbooks/01-k3s/kata-ci.yml --forks 1`. It removes the
-   containerd drop-in and restarts K3s on the node.
+1. Set `kata_ci_enabled: false` for this host. Keep the variable until
+   you remove the label. Do not run `kata-ci.yml` or `standup.yml` yet.
+2. Repeat steps 4 and 5 of [Kata Node Label](#kata-node-label).
+   Check that the node is absent from the list.
+3. Wait for the last Kata pod and the last Plan Job on this node to stop.
+4. Remove the runtime. The playbook removes the drop-in and restarts K3s.
+
+   ```sh
+   ansible-playbook playbooks/01-k3s/kata-ci.yml --limit "${host:?}" --forks 1
+   ```
 
 The playbook removes the drop-in before it checks the K3s service. Thus, the
 removal also works if the drop-in stops K3s. In that case, the playbook stops
