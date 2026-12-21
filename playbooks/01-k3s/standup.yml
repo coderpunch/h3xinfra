@@ -1,4 +1,75 @@
 ---
+# A new node gets the inventory version. Every other node keeps its own
+# version, even if its patch differs from the other nodes during a roll.
+- name: Keep the installed K3s version on each node
+  hosts: k3s_cluster
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Check for the K3s binary
+      ansible.builtin.stat:
+        path: /usr/local/bin/k3s
+        get_checksum: false
+        get_mime: false
+      register: k3s_binary
+
+    # The collection calls k3s by name. Check its lookup before the probe
+    # with the absolute path. A different result can trigger a download.
+    - name: Check the K3s path of the install roles
+      ansible.builtin.command: /usr/bin/which k3s
+      register: k3s_lookup
+      changed_when: false
+      check_mode: false
+      failed_when: >-
+        (k3s_lookup.rc != 0 or k3s_lookup.stdout != '/usr/local/bin/k3s')
+        if k3s_binary.stat.exists else (k3s_lookup.rc != 1 or k3s_lookup.stdout != '')
+
+    - name: Refuse a missing K3s binary on a node with K3s files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        get_checksum: false
+        get_mime: false
+      loop:
+        - /etc/rancher/k3s/k3s-ansible-restart.state
+        - /etc/systemd/system/k3s.service
+        - /etc/systemd/system/k3s-agent.service
+      register: k3s_marker
+      failed_when: k3s_marker.stat.exists
+      when: not k3s_binary.stat.exists
+
+    # Match the first line that both install roles parse. A broken binary
+    # must stop the run, not send the node through the fresh install path.
+    - name: Read the installed K3s version
+      ansible.builtin.command: /usr/local/bin/k3s --version
+      register: k3s_installed
+      check_mode: false
+      changed_when: false
+      failed_when: >-
+        k3s_installed.rc != 0 or
+        not (k3s_installed.stdout_lines | first | default('')
+             is match('^k3s version v[0-9]+[.][0-9]+[.][0-9]+[+]k3s[0-9]+( |$)'))
+      when: k3s_binary.stat.exists
+
+    - name: Keep the installed version for the K3s roles
+      ansible.builtin.set_fact:
+        k3s_version: "{{ k3s_installed.stdout_lines[0].split(' ')[2] }}"
+      when: k3s_binary.stat.exists
+
+    # Extra variables override set_fact. The airgap role copies a binary
+    # independently of k3s_version.
+    - name: Refuse a K3s binary override
+      ansible.builtin.assert:
+        that:
+          - k3s_version == k3s_installed.stdout_lines[0].split(' ')[2]
+          - skip_download is undefined
+          - airgap_dir is undefined
+        fail_msg: >-
+          K3s exists on {{ inventory_hostname }}. Remove the version,
+          download or airgap override before you run this playbook again.
+        quiet: true
+      when: k3s_binary.stat.exists
+
 # Secrets encryption cannot simply be switched on for a running cluster: k3s
 # needs `k3s secrets-encrypt enable` on the first server BEFORE the servers
 # restart with `secrets-encryption: true` (docs.k3s.io/cli/secrets-encrypt,

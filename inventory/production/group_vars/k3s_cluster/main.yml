@@ -1,5 +1,5 @@
 ---
-# K3s cluster configuration
+# K3s cluster configuration. Only new nodes get this version.
 # renovate: datasource=github-releases depName=k3s-io/k3s versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\+k3s(?<build>\d+)$
 k3s_version: v1.37.3+k3s1
 # Agents join with a separate agent token when k3s_agent_token is set (servers
@@ -104,11 +104,8 @@ kubelet_seccomp_default: false
 
 # Kata Containers runtime for CI pods (playbooks/01-k3s/kata-ci.yml). Off when
 # not set. Set kata_ci_enabled: true in the host_vars of each x86_64 node that
-# gets the kata-ci runtime, one node first. kata_sha256 is the sha256 of
-# kata-static-<kata_version>-amd64.tar.zst in the GitHub release metadata.
-# See the 01-k3s README, "Kata Containers for CI Pods".
-# kata_version: "4.4.0"
-# kata_sha256: "ccbc0cbc591089d0c57012b78da64b23ef43e0bac0f869dc7bfebe8588c33986"
+# gets the kata-ci runtime, one node first. The Plan supplies the version and
+# SHA-256. See the 01-k3s README, "Kata Containers for CI Pods".
 
 # Skip files for the bundled K3s manifests (playbooks/01-k3s/bundled-manifests.yml).
 # Off when not set. Each name is a manifest name without .yaml. The playbook

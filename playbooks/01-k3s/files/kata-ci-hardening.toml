@@ -1,0 +1,23 @@
+# Managed by h3xinfra (playbooks/01-k3s/kata-ci.yml). Do not edit.
+# The Kata shim merges this file into configuration-qemu-runtime-rs.toml.
+[hypervisor.qemu]
+path = "/opt/kata/bin/qemu-system-x86_64"
+valid_hypervisor_paths = ["/opt/kata/bin/qemu-system-x86_64"]
+virtio_fs_daemon = "/opt/kata/libexec/virtiofsd"
+valid_virtio_fs_daemon_paths = ["/opt/kata/libexec/virtiofsd"]
+# Pod annotations cannot change the VM configuration.
+enable_annotations = []
+# QEMU runs as root. Its seccomp filter blocks obsolete system calls,
+# privilege changes, new processes and resource control calls.
+rootless = false
+seccomp_sandbox = "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"
+# No performance counters and no nested virtualization in the guest.
+cpu_features = "pmu=off,vmx=off"
+
+[agent.kata]
+debug_console_enabled = false
+
+[runtime]
+# An emptyDir is a sparse disk image on the node and ext4 in the guest,
+# so dockerd can use overlayfs on /var/lib/docker.
+emptydir_mode = "block-plain"
