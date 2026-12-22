@@ -1,7 +1,7 @@
 # How to contribute to h3xinfra
 
 This repository is the public core of h3xinfra. It contains the Ansible
-playbooks, the bespoke charts and an example inventory for a dual-stack K3s
+playbooks, the realm module and an example inventory for a dual-stack K3s
 cluster. [README.md](README.md) describes the stack. This document tells you
 how to send a change. The repository uses the [MIT License](LICENSE).
 
@@ -10,8 +10,7 @@ how to send a change. The repository uses the [MIT License](LICENSE).
 Read these documents before you change a layer:
 
 - [README.md](README.md): the stack, the CI checks and the devcontainer.
-- [CONVENTIONS.md](CONVENTIONS.md): the layer structure, the names, the Helm
-  patterns, the inventory and the security patterns.
+- [CONVENTIONS.md](CONVENTIONS.md): the layer structure, inventory and checks.
 - [inventory/README.md](inventory/README.md): the structure of the inventory.
 - [docs/architecture.md](docs/architecture.md) and
   [docs/operations.md](docs/operations.md): the cluster design and the
@@ -20,7 +19,7 @@ Read these documents before you change a layer:
   [playbooks/01-k3s/README.md](playbooks/01-k3s/README.md).
 
 To add a layer, follow
-[Add a New Infrastructure Layer](CONVENTIONS.md#add-a-new-infrastructure-layer).
+[Extension guidelines](CONVENTIONS.md#extension-guidelines).
 Do not copy rules from `CONVENTIONS.md` into other documents. Link to them.
 
 ## Branches and pull requests
@@ -109,9 +108,6 @@ yamllint -c .yamllint.yml playbooks inventory renovate.json requirements.yml .gi
 ansible-galaxy collection install -r requirements.yml
 ANSIBLE_VAULT_PASSWORD=ci-dummy ansible-playbook --syntax-check playbooks/01-k3s/standup.yml
 
-# Lint of one chart (CI also renders each chart with helm template)
-helm lint --strict playbooks/10-mailu/charts/h3xinfra-mailu-pre/
-
 # Terraform of the Keycloak layer
 (cd playbooks/10-keycloak/terraform && terraform fmt -check -diff \
   && terraform init -backend=false -input=false && terraform validate)
@@ -123,9 +119,8 @@ npx --yes --package "renovate@${RENOVATE_VERSION}" renovate-config-validator --s
 python3 docs/style/ste_check.py CONTRIBUTING.md
 ```
 
-Some tests need `helm` or `ansible-playbook`. Most of these tests skip
-themselves if the tool is not installed. The Cilium rollout tests always need
-`helm`. They download the pinned Cilium chart.
+Install Ansible and Terraform before you run the full test suite.
+The realm tests use a separate directory and a mock provider.
 
 If you change the behavior of a layer, add or update a test in
 `playbooks/<NN>-<name>/tests/`. Update the `README.md` of the layer in the
@@ -150,7 +145,7 @@ a password, a token, a private key, a kubeconfig or the Vault password.
   `ANSIBLE_VAULT_PASSWORD` or from a file in a secrets directory, for example
   `/h3xinfra-secrets/vault_pass.txt`. Never commit that file.
 - CI uses only the placeholder Vault password `ci-dummy`.
-- GitHub secret scanning and push protection are on for this repository.
+- GitHub checks this repository for secrets and uses push protection.
   Push protection blocks a push that contains a known type of secret. It does
   not find all secrets.
 
@@ -164,60 +159,37 @@ a public issue for them.
 
 ## Renovate
 
-Renovate keeps the pinned versions current. `renovate.json` holds the
-configuration. Each entry in `packageRules` has a `description` that tells
-why the rule exists.
+Renovate reads [renovate.json](renovate.json).
+It creates and updates branches from 07:00 to 11:59 UTC each day.
+The `Kubernetes` group uses these hours only on Monday.
+Renovate checks the release age of 1 day. Some sources give no
+release time. See the exceptions for Git tags and images.
 
-- Renovate opens a maximum of 5 pull requests at the same time and 2 in one
-  hour.
-- Renovate waits 1 day after the publication of a new version
-  (`minimumReleaseAge`). Some sources give no timestamps. Their updates do
-  not wait.
-- `platformAutomerge` is `false`. Renovate merges a pull request only when
-  each check run on it passes. Thus, `ci-ok` controls each automerge.
-- Do not add a `paths` filter to `on.pull_request` in `ci.yml`. Each Renovate
-  pull request must get the `ci-ok` check run.
+Keep GitHub auto-merge on and require `ci-ok` on `main`.
+Do not add a `paths` filter to `on.pull_request` in `ci.yml`.
+GitHub can merge a pull request after the check passes, also after
+11:59 UTC.
 
-Renovate merges these updates without the owner:
+Only patch and minor updates of these dependencies can merge
+automatically.
 
-- Patch, pin and digest updates.
-- Minor updates of the Renovate CLI pin `renovatebot/renovate`.
+- GitHub Actions and reusable workflows
+- CI tool pins in [ci.yml](.github/workflows/ci.yml)
 
-These updates wait for a review by the owner:
+The owner reviews all other updates. These include major updates,
+new pins, digest changes, images and K3s. Keep the same review for
+Ansible collections, root Python requirements, devcontainer tools,
+installation scripts and Terraform providers.
 
-- All GitHub Actions updates, also digest updates.
-- All other minor updates and all major updates.
+Use `devcontainer upgrade` for features. Set the Terraform
+`required_version` by hand. Review the `kubectl` ceiling with each
+new Kubernetes line. Review the `ansible-core` ceiling when you
+change the Python version in CI.
 
-Renovate merges a group pull request automatically only if it can do this for
-each update in the group. Renovate uses these groups:
-
-- `Helm charts`
-- `Docker images`
-- `Kubernetes`: K3s, the Gateway API CRDs and `kubectl`.
-- `Cilium`
-- `GitHub Actions`
-- `CI tooling`: the tool pins in `.github/workflows/ci.yml`.
-
-Renovate creates the `Kubernetes` and `Cilium` branches only on Monday from
-00:00 to 09:59 (`America/Los_Angeles`).
-
-Renovate does not propose these updates:
-
-- The devcontainer features. Update them by hand with `devcontainer upgrade`.
-- The Terraform `required_version`.
-- Major updates of `ghcr.io/cloudnative-pg/postgresql`. A major update makes
-  CNPG run `pg_upgrade` on the live databases.
-
-Some rules set a version ceiling (`allowedVersions`). `kubectl` stays below
-1.39.0 and `ansible-core` stays below 2.22.0. Redis stays on 8.2 for Mailu
-and on 8.6 for Argo CD. The `cloudnative-pg` chart stays below 0.30.0 until
-the operator moves to Argo CD.
-
-To get updates for a new version pin, add a
-`# renovate: datasource=<datasource> depName=<name>` comment directly above
-the pin. The marker works only in the files that `customManagers` in
-`renovate.json` lists. The owner keeps the tool versions in `ci.yml` equal to
-`tests/tool-versions.env` in the private repository `h3xinfra-private`.
+Put the marker `# renovate: datasource=<datasource> depName=<name>`
+directly above a new tool pin. Check the file patterns in
+`customManagers`. Check the version of each shared tool in
+`tests/tool-versions.env` of the private repository.
 
 <!-- BEGIN documentation section -->
 ## Documentation

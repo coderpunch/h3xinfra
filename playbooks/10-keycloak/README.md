@@ -1,303 +1,46 @@
-# 10-keycloak
+# Keycloak realm
 
-This layer is the Keycloak identity provider for H3X Infra. The upstream
-**Keycloak Operator** (`k8s.keycloak.org/v2beta1`) deploys Keycloak. A
-**CloudNativePG** (CNPG) PostgreSQL `Cluster` is the backend. Terraform manages
-the realm and client configuration declaratively. Thus, the OIDC clients and
-the realm groups stay in sync with the inventory.
+This directory contains the Terraform module, its tests and a
+plan-only playbook. Install Keycloak, its database and the route
+separately. Verify the server and database before you run the plan.
 
-## Layout
+## Realm
 
-```
-10-keycloak/
-├── standup.yml                      # Installs Operator, deploys CRs
-├── realm.yml                        # Renders terraform.tfvars.json, runs terraform plan
-├── teardown.yml                     # Runs terraform destroy + removes Helm releases
-├── charts/
-│   ├── h3xinfra-keycloak-pre/        # Bootstrap Secrets, CNPG Cluster, HTTPRoute/SecurityPolicy
-│   └── h3xinfra-keycloak-main/       # Keycloak CR, chart-owned PDB, optional Cilium policies
-├── terraform/                      # Realm, clients, groups, MFA and events; backend.tf points to NAS state
-├── tasks/cnpg-operator.yml          # Shared CNPG install and guarded ownership handoff
-├── cnpg-values.yaml                # Operator resource budgets and rollout delay
-└── tests/                          # Mocked contracts and rendered image/HA checks
-```
+Use a trusted Ansible controller. Verify the NAS mount and the
+[Terraform state](#terraform-state) first. The realm and its state
+stay separate from the cluster resources.
 
-## Deployment flow
+1. Verify the Keycloak URL and the access rule for the controller.
+   Check the target realm, client names and group names.
+2. Run `playbooks/10-keycloak/realm.yml` with the protected inventory
+   and one fork. The play renders `terraform.tfvars.json` with mode
+   `0600`. It runs `terraform init` and `terraform plan`.
+   The play can show plan details. Keep the output private.
+   Never send a plan, variable file or state file to a log.
+3. Check `Plan the Terraform configuration`. It reports `ok` for no
+   change. For a source move, stop if it reports `changed` or fails.
+   Never apply a plan to correct a source move.
+4. Only the owner can authorize a realm change. Review the intended
+   effect on each client, group, user, role and flow before a separate
+   change. The node stack has no realm task.
 
-### Standup (`ansible-playbook playbooks/10-keycloak/standup.yml`)
-
-First, the standup playbook makes sure that the shared CNPG operator and its
-Cluster CRD are ready. The playbook owns the current Helm identity
-`cloudnative-pg` in `cnpg-system`. It uses `chart_versions.cloudnative_pg`. It
-keeps all three namespace PSA labels at `restricted`. This allows a new
-cluster to create the Keycloak database before the private application layers
-run. Keycloak and Open WebUI share the operator. The Keycloak teardown keeps it.
-
-`cnpg-values.yaml` sets `config.data.CLUSTERS_ROLLOUT_DELAY: "300"`. An
-operator update restarts the instances of both database clusters. With this
-value, the operator starts the restarts of the second cluster 300 seconds
-after the start of the last restart of the first cluster. Thus, Keycloak and
-Open WebUI do not lose their databases at the same time. The operator reads
-this value only when it starts
-([CloudNativePG 1.30 operator configuration](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.2/docs/src/operator_conf.md)).
-The chart puts a checksum of its ConfigMap on the operator pods. Thus, a
-change of `config.data` restarts the operator. The restart does not restart
-the database instances, because the operator image stays the same.
-
-A move of the current shared operator needs the coordinated ownership handoff
-in [CNPG operator ownership](CNPG-OWNERSHIP.md). A namespace marker makes later
-public runs idempotent. But the marker does not prove that the release is no
-longer in the private `20-openwebui` Terraform state. The installer refuses
-unexpected ownership, values, controller images or adoption schemas. It reuses
-the current Helm values. It never forces release ownership. It never replaces
-or uninstalls the operator.
-
-After that prerequisite, the standup playbook does these steps:
-
-1. **Keycloak Operator**: The playbook applies the upstream manifests
-   pinned to `chart_versions.keycloak`. The Keycloak project publishes the
-   Operator as raw manifests, not as a Helm chart. The Deployment of the
-   operator must reach `Available` before the reconciliation continues.
-2. **Pre-chart** (`h3xinfra-keycloak-pre`) creates these items:
-   - A `Secret` (`<prefix>-pre-bootstrap-admin`). It holds the master-realm
-     admin username/password. The Keycloak CR uses this Secret through
-     `spec.bootstrapAdmin.user.secret`.
-   - A **CNPG `Cluster`** (`postgresql.cnpg.io/v1`). It is the backend of Keycloak.
-     Its primary and its standby use a required pod anti-affinity. Thus,
-     they stay on different nodes. Keycloak connects through the
-     `<cluster>-rw` Service that CNPG renders. This Service always points to
-     the current primary.
-   - One `HTTPRoute` (Gateway API) with named rules. It attaches only to the
-     shared Envoy Gateway HTTPS listener. These are the rules:
-     - **Public**: `/realms/`, `/resources/`, `/js/`, `/robots.txt` — downstream
-       applications and users can reach these paths.
-     - **Admin**: `/admin/`, `/metrics`, `/health`, `/realms/master/` — a
-       `SecurityPolicy` (`authorization.principal.clientCIDRs`) restricts these paths.
-       The values of the policy come from `keycloak.ingress.trusted_setup_ips`.
-       The policy targets only the `admin` rule. It uses the rule-level policy
-       attachment of Envoy Gateway. An empty allowlist denies admin access.
-       The master realm holds the Keycloak admin account. Thus, its sign-in,
-       token and account endpoints are in this rule. The longest prefix that
-       matches wins. `/realms/master/` uses the admin rule. Every other realm
-       uses the public rule. With its default path settings, Envoy Gateway
-       normalizes the path before it selects the rule. This covers
-       percent-encoded letters and repeated slashes.
-       The Ansible controller that runs this playbook must be in the
-       allowlist. The readiness checks read `/realms/master/`. Terraform gets
-       its token from the master realm before it calls `/admin/`.
-3. **Main chart** (`h3xinfra-keycloak-main`) renders a `Keycloak` CR
-   (`k8s.keycloak.org/v2beta1`). The Operator reconciles the CR into these items:
-
-   - A StatefulSet.
-   - A Service.
-   - Soft topology spread constraints across nodes and zones (`ScheduleAnyway`).
-   - The JGroups configuration for the Infinispan distributed cache. The
-     replicas find each other through the database (`jdbc-ping`).
-   - Rolling updates.
-
-   The spread constraints allow more than one Keycloak pod on one node. Thus,
-   the CR also sets a required pod anti-affinity on `kubernetes.io/hostname`.
-   Each replica runs on its own node. Thus, `keycloak.replicas` needs the same
-   number of schedulable nodes. A replica that has no free node stays
-   `Pending`. The other replicas continue to serve requests. The CR prefers
-   `amd64` nodes but allows `arm64` nodes. When `instances > 1`, the chart
-   renders a `PodDisruptionBudget` with `minAvailable: 1`. The Operator does
-   not render one.
-   Keycloak makes no Kubernetes API calls. Thus, chart 0.4.2 sets
-   `automountServiceAccountToken: false` in the CR, and the pods get no
-   ServiceAccount token.
-   Chart 0.4.3 sets `spec.update.strategy: Auto`. See
-   [Keycloak updates](#keycloak-updates).
-   Releases from before chart 0.4.1 wrote the CR as `v2alpha1`. Upgrade them
-   with Helm 4.1.1 or later. Helm 4.0 and 4.1.0 also compare the API version
-   when they remove the objects of the previous release. Thus, they delete the
-   `Keycloak` object right after they update it
-   ([helm/helm#31768](https://github.com/helm/helm/issues/31768)).
-4. **Readiness probe**: The probe sends requests to `/realms/master/.well-known/openid-configuration`.
-   It tries again until it gets `200`. The requests come from the Ansible
-   controller that runs the playbook. Thus, the Ansible controller must be in
-   `keycloak.ingress.trusted_setup_ips`.
-
-The standup playbook does not configure the realm. See [Realm](#realm).
-
-### Realm
-
-`realm.yml` (`ansible-playbook playbooks/10-keycloak/realm.yml`) prepares the
-Terraform run for the realm, the OIDC clients and the groups. It does these
-steps:
-
-1. It renders `terraform.tfvars.json` from the inventory.
-2. It runs `terraform init`.
-3. It runs `terraform plan` and shows the plan.
-
-The playbook does not apply the plan. It changes no object in Keycloak.
-Terraform hides the sensitive values in the plan, for example the client
-secrets.
-
-To apply a change of the realm, do these steps:
-
-1. Run `ansible-playbook playbooks/10-keycloak/realm.yml`.
-2. Read the plan.
-3. Change to the directory `playbooks/10-keycloak/terraform`.
-4. Run `terraform apply`.
-5. Read the plan that Terraform shows again.
-6. Type `yes`.
-
-Terraform reads `terraform.tfvars.json` in its directory automatically. On a
-new instance, the apply creates the configured realm, the OIDC clients and
-the groups.
-
-The task `Plan the Terraform configuration` reports `changed` when the plan
-has changes. It reports `ok` when the plan has no change. Some changes must
-not change the realm, for example a move of the state. After such a change,
-make sure that the plan has no change.
-
-The playbook has no cluster connection play. Terraform calls the Keycloak
-URL (`keycloak.issuer_url_base`), and Keycloak must be ready. The Ansible
-controller must be in `keycloak.ingress.trusted_setup_ips`.
-
-A stack imports `realm.yml` after `standup.yml`. Do not put a
-`gitops_owned` condition on this import. When a GitOps tool owns the Keycloak
-releases, the stack skips `standup.yml`, but the realm stays with Terraform.
-See the [inventory guide](../../inventory/README.md).
-
-`realm.yml` has the tag `keycloak-tfvars`. See
-[Groups and memberships](#groups-and-memberships).
-
-### Keycloak updates
-
-The `Keycloak` CR sets `spec.update.strategy: Auto`. The default strategy
-`RecreateOnImageChange` stops all Keycloak pods before each image change.
-With `Auto`, the operator first does a check. The facts below come from the
-[operator guide](https://github.com/keycloak/keycloak/blob/26.8.3/docs/guides/operator/rolling-updates.adoc),
-the [server guide](https://github.com/keycloak/keycloak/blob/26.8.3/docs/guides/server/update-compatibility.adoc)
-and the [operator source](https://github.com/keycloak/keycloak/blob/26.8.3/operator/src/main/java/org/keycloak/operator/controllers/KeycloakUpdateJobDependentResource.java)
-of Keycloak 26.8.3.
-
-1. A change of the image, the arguments or the environment of the Keycloak
-   container starts the check. Other changes, for example `instances` or
-   `resources`, do not start it.
-2. The operator creates the Job `<name>-update-job`. The pod of the Job has
-   the label `app: keycloak-update-job`.
-   - The init container uses the old image. It runs
-     `kc.sh update-compatibility metadata`.
-   - The container uses the new image. It runs
-     `kc.sh update-compatibility check`.
-3. The exit code of the check selects the update type:
-   - `0`: a rolling update. The StatefulSet replaces one pod at a time. The
-     other pod continues to serve requests. A patch release of the same
-     `major.minor` line gives this result (feature `rolling-updates:v2`,
-     on by default).
-   - `3`: a recreate update. A minor or a major release gives this result.
-     Some configuration changes also give it, for example a new database
-     host. The operator scales the StatefulSet to 0 before it starts the
-     new image. Keycloak is not available until the new pods are ready.
-   - Any other result, or a Job that does not finish in 300 seconds: a
-     recreate update. This is the same as the default strategy.
-4. The condition `RecreateUpdateUsed` of the `Keycloak` object shows the
-   last decision and its reason. Kubernetes deletes the Job 30 minutes after
-   it finishes.
-
-The pod of the Job copies the pod specification of the StatefulSet. It gets
-the same resources, the same scheduling rules and no ServiceAccount token.
-The required pod anti-affinity keeps it off the nodes of the Keycloak pods.
-Thus, the Job needs a third schedulable node. The 300-second limit is on the
-pod. It starts when the kubelet accepts the pod, so the pull of the old and
-the new image is part of the 300 seconds. If no node can take the pod, the
-pod stays `Pending` and the update does not start. The check reads only the
-configuration and the files of the image. It makes no network connection.
-The chart network policy selects the pods with `app: keycloak`, not this pod.
-The pod needs no new rule. The layer creates no ResourceQuota and no
-LimitRange. If you add a quota to the namespace, it must allow one more pod
-with the Keycloak resources. The operator Role already allows `batch/jobs`
-and the list of pods.
-
-### Teardown (`ansible-playbook playbooks/10-keycloak/teardown.yml -e confirm_destroy=yes-destroy-data`)
-
-The playbook stops at the start unless you give
-`-e confirm_destroy=yes-destroy-data`. It deletes the realm, the Helm releases,
-the operator, all four Keycloak CRDs and the namespace with its PVCs.
-Back up the database and the Terraform state. Then verify the restore before
-you continue.
-CNPG gives its PVCs a Cluster owner reference. Thus, Kubernetes normally
-garbage-collects them after the deletion of the Cluster. The deletion of the
-namespace also removes the PVCs that remain. The actual deletion of the
-volumes depends on the PV reclaim policy and the storage backend. There is
-no name-based PVC sweep or change to retention settings. The shared CNPG
-operator and its CRDs are outside this teardown.
-
-The upstream Keycloak manifests contain cluster-wide roles and CRDs. First,
-the teardown checks all namespaces. It refuses other custom resources or
-bindings that use those roles. The teardown allows only the Helm-owned
-Keycloak CR of the main release. The owner of a realm-import, OIDC-client or
-SAML-client CR must remove or migrate that CR while the operator still runs.
-Unavailable APIs and access errors stop the run. The teardown allows a CRD
-that is already absent. These checks need cluster-wide list access to the
-four custom resource kinds, to RoleBindings and to ClusterRoleBindings.
-In `--check` mode, the ownership checks still run, but Helm only predicts the
-deletion. The playbook then skips the wait for the CR cleanup. A check-mode
-run cannot prove the cleanup or the completion of the finalizers.
-
-Before a teardown that the owner approved, do these steps:
-
-1. Verify the backups, the state location, the target namespace and the
-   release prefix.
-2. Make a list of all consumers of the Keycloak operator/CRDs/RBAC. The list
-   must also contain empty operator installations.
-3. Pause GitOps and other writers for the full maintenance window. The
-   preflight cannot prevent a concurrent resource creation.
-4. Fix each case of shared ownership. If the preflight fails, do not bypass it.
-   Do not remove client finalizers. The operator must finish their cleanup.
-5. Run the confirmed teardown in the maintenance window. If Terraform fails,
-   the run stops while Keycloak is still available. After Helm removes the
-   CRs, the teardown waits until all four kinds are empty. Then it removes the
-   operator and the CRDs. Then it removes the namespace. If some resources are
-   already absent, you can safely run the teardown again.
-6. If the teardown fails, do these steps:
-   1. Keep the writers paused.
-   2. Check the stage that failed.
-   3. If Terraform or the CR cleanup failed, make the operator and the API
-      available again.
-   4. Fix that cause before you try again.
-
-   After the namespace/storage deletion, a new install of the manifests does
-   not restore the data. A restore needs the verified database/state backups.
-
-The ownership and PVC behavior above comes from a source check. The check
-used the pinned
-[Keycloak 26.8.2 operator manifests](https://github.com/keycloak/keycloak-k8s-resources/blob/26.8.2/kubernetes/kubernetes.yml)
-and the [CNPG 1.30.1 PVC ownership code](https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/api/v1/cluster_funcs.go#L1315-L1320)
-([CNPG chart 0.29.1](https://github.com/cloudnative-pg/charts/blob/cloudnative-pg-v0.29.1/charts/cloudnative-pg/Chart.yaml)).
-Source checks and synthetic tests do not verify a live teardown or a backup
-restore. When you update the operator pin, check the upstream resource set
-and these ownership guards again.
+Use the tag `keycloak-tfvars` only to prepare the variables for
+an approved import. See [Groups and memberships](#groups-and-memberships).
 
 ## Configuration
 
-The Keycloak settings are in `inventory/production/host_vars/k8s/keycloak.yml`.
-The charts need explicit image tags. The playbook gives them
-`chart_versions.keycloak` and `image_versions.postgresql` from
-`inventory/production/group_vars/all/versions.yml`. The pre-chart always
-creates its bootstrap Secrets, its database and its HTTPS route. The
-PostgreSQL instances must run on different nodes.
-
-### Required vault-encrypted fields
-
-Use `h3xinfra-gen-pass` to make the vault ciphertext for each field:
-
-| Field                          | Purpose                                     |
-|--------------------------------|---------------------------------------------|
-| `keycloak.admin.password`      | Master realm admin. Terraform also uses it. |
-| `keycloak.db_password`         | Password of the Keycloak application database user (CNPG) |
-| `keycloak.realm.smtp.password` | SMTP relay password (if SMTP is enabled)    |
-| `keycloak.clients[*].client_secret` | Per-client confidential OIDC secret    |
+Supply the `keycloak` variable on the `k8s` host in the
+[protected inventory](../../inventory/README.md).
+The play needs the issuer URL, administrative credentials, realm name,
+display name and SMTP settings. Supply the client and group lists.
+Keep the administrator password, SMTP credentials and confidential
+client secrets encrypted. Check that each client uses the same value
+as its application.
 
 ### Adding an OIDC client
 
-For native Argo CD SSO, use the [Argo CD client example](../10-argocd/README.md).
-
 The default for clients is `access_type: CONFIDENTIAL`. A confidential client
-must have a vault-encrypted `client_secret`. Browser/CLI clients can opt into
+must have an encrypted `client_secret`. Browser/CLI clients can opt into
 `access_type: PUBLIC` with `pkce_code_challenge_method: S256`. Public clients
 must not have a `client_secret`.
 
@@ -400,8 +143,8 @@ To add a client, do these steps:
    allow the origins of all `redirect_uris`, set `web_origins: ["+"]`.
    Terraform rejects `"*"`.
 
-2. Apply the change with the steps in [Realm](#realm). Terraform changes
-   only the delta.
+2. Follow [Realm](#realm). Check that the plan changes only this client.
+   Verify the client after the owner completes the change.
 
 Consumers can then use this value:
 
@@ -484,7 +227,7 @@ To import a group, do these steps:
 2. Render `terraform.tfvars.json` without a Terraform run:
 
    ```sh
-   ansible-playbook playbooks/10-keycloak/realm.yml --tags keycloak-tfvars
+   ansible-playbook playbooks/10-keycloak/realm.yml --tags keycloak-tfvars --forks 1
    ```
 
    The tag runs only the tasks that create the Terraform directories and
@@ -503,8 +246,8 @@ To import a group, do these steps:
 
 5. Open the *Members* tab of the group. Remove every user that `members` does
    not list. Terraform does not remove them.
-6. Apply the realm with the steps in [Realm](#realm). Terraform then sets
-   the role mappings and adds the members.
+6. Follow [Realm](#realm). Check the role mappings and members before
+   the owner approves the change.
 
 `tests/test_groups.py` runs all local `*.tftest.hcl` files together with a
 mocked provider. `groups.tftest.hcl` covers groups and memberships.
@@ -671,72 +414,13 @@ these records in the admin console or through the admin API.
 `realm_events.tftest.hcl` checks the event settings of the two realms with a
 mocked provider.
 
-### Proxy headers
-
-The main chart sets the Keycloak `proxy-trusted-addresses` option to the pod
-CIDRs (`cluster_cidr.ipv4` and `cluster_cidr.ipv6`). The Envoy pods connect
-from these CIDRs. Keycloak ignores `X-Forwarded-*` headers from all other
-sources. To trust all sources again, set `keycloak.proxy_trusted_addresses: []`.
-All other pods also use these CIDRs. Traffic from the host network can also
-use them (the `cilium_host` address). Thus, the main controls are the header
-removal in the Gateway and the network policy.
-
-The shared Gateway removes the client copies of these headers before Envoy
-sets its own values (`ClientTrafficPolicy` in `h3xinfra-gateway-pre`). To
-turn off this policy, set `gateway.client_traffic_policy.enabled: false`.
-Then run `playbooks/07-gateway/standup.yml`.
-
-After the deployment, the playbook waits until the StatefulSet replaces all
-Keycloak pods. Then it sends `3 * keycloak.replicas` requests to
-`/realms/master/.well-known/openid-configuration`. It reads the issuer from
-each response. Envoy spreads these requests over the pods. Thus, usually each
-pod answers some of them. If Keycloak does not trust the Envoy pods, the
-issuer starts with `http://`. Then the playbook stops.
-
-### Network policy
-
-The main chart can render a `CiliumNetworkPolicy` for the Keycloak pods and a
-second one for the CNPG database pods. These policies are off by default.
-When you enable them, the chart turns off the `NetworkPolicy` of the Keycloak
-Operator. That policy allows port 8080 from all pods. The playbook stops if
-the operator does not remove its policy.
-
-| Inventory key | Default | Effect |
-|---------------|---------|--------|
-| `keycloak.network_policy.enabled` | `false` | Ingress rules. Port 8080 accepts only the Envoy Gateway pods and the Keycloak Operator. Kubelet probes use port 9000. The database accepts Keycloak, its own instances, the CNPG operator, Prometheus and kubelet probes. |
-| `keycloak.network_policy.egress` | `false` | Egress rules. Keycloak can reach DNS, the other Keycloak pods, the database and the realm SMTP port. The database can reach DNS, the API server and its own instances. |
-| `keycloak.network_policy.cnpg_operator_namespace` | `cnpg-system` | Namespace of the CNPG operator. |
-| `keycloak.network_policy.prometheus_namespace` | `""` | Namespace of the Prometheus that scrapes the CNPG metrics port. An empty value removes the rule. |
-
-Enable the ingress rules first and the egress rules second:
-
-1. Set `keycloak.network_policy.enabled: true`.
-2. Run `ansible-playbook playbooks/10-keycloak/standup.yml`.
-3. Sign in to one application through the Gateway OIDC flow.
-4. Run one `kubectl` command as an OIDC user.
-5. Run `kubectl -n keycloak get networkpolicy`.
-6. Make sure that `<release_name_prefix>-main-network-policy` is not in the list.
-7. Run `hubble observe --namespace keycloak --verdict DROPPED`.
-8. Make sure that Hubble shows no dropped flow from a known client.
-9. Run `hubble observe --from-namespace keycloak --traffic-direction egress`.
-10. Compare the destinations with the egress rules in
-    `charts/h3xinfra-keycloak-main/templates/networkpolicy.yaml`.
-11. Set `keycloak.network_policy.egress: true`.
-12. Run the playbook again.
-13. Send a test email from the realm email settings.
-14. Do steps 3 to 8 again.
-
-To roll back, set the key to `false`. Then run the playbook. The Keycloak
-Operator then creates its default `NetworkPolicy` again.
-
 ## Terraform state
 
 `terraform/backend.tf` configures a `local` backend at
 `/h3xinfra/state/keycloak/terraform.tfstate`. This path is on the NAS mount at
 `/h3xinfra` on the Ansible controller. Thus, workspace clones share the same
 state. `realm.yml` creates the state directory before Terraform runs. It
-runs `terraform init` on each run. In `teardown.yml`, the Ansible Terraform
-module uses `force_init: true` to initialize the configured backend.
+runs `terraform init` on each run. Stop if the expected state is absent.
 
 The MFA and Open WebUI/MCP migrations are complete. The current source does
 not need their old address moves. Before you restore an older state, pause the

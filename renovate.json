@@ -6,16 +6,22 @@
     "docker:enableMajor",
     "helpers:pinGitHubActionDigests"
   ],
-  "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
-  "timezone": "America/Los_Angeles",
+  "prConcurrentLimit": 0,
+  "prHourlyLimit": 0,
+  "timezone": "Etc/UTC",
+  "schedule": ["* 7-11 * * *"],
+  "updateNotScheduled": false,
   "labels": [
     "dependencies"
   ],
   "commitMessagePrefix": "chore(deps):",
   "rangeStrategy": "bump",
   "minimumReleaseAge": "1 day",
-  "platformAutomerge": false,
+  "internalChecksFilter": "strict",
+  "automerge": false,
+  "platformAutomerge": true,
+  "rebaseWhen": "conflicted",
+  "postUpdateOptions": ["helmUpdateSubChartArchives"],
   "ignorePaths": [
     "**/node_modules/**",
     "**/bower_components/**",
@@ -27,7 +33,9 @@
   ],
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "labels": ["security"]
+    "labels": ["security"],
+    "minimumReleaseAge": "1 day",
+    "schedule": ["* 7-11 * * *"]
   },
   "github-actions": {
     "managerFilePatterns": [
@@ -37,138 +45,81 @@
   },
   "packageRules": [
     {
-      "description": "Devcontainer features are versioned as major-only docker tags (:1) and pinned by .devcontainer/devcontainer-lock.json, which Renovate cannot update; refresh them by hand with `devcontainer upgrade` instead of getting no-op PRs",
+      "description": "Update the devcontainer features and the lock file together with devcontainer upgrade.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/devcontainers/features/**"],
       "enabled": false
     },
     {
-      "description": "One PR for all Helm chart bumps: they are reviewed together against the release notes and applied in one stack-standup run",
-      "matchDatasources": ["helm"],
-      "groupName": "Helm charts"
-    },
-    {
-      "description": "One PR for all container image bumps (chart values defaults and the tfvars/inventory pins share this group, so mirrored pins move together)",
+      "description": "The owner reviews the container images in one pull request.",
       "matchDatasources": ["docker"],
       "groupName": "Docker images"
     },
     {
-      "description": "OCI-hosted Helm charts must use the docker datasource (the helm datasource cannot serve oci://), but they are charts: group them with the Helm charts, not with container images. Placed after the Docker images rule so it wins",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["**/gateway-helm"],
-      "groupName": "Helm charts"
-    },
-    {
-      "description": "Automerge patch/pin/digest updates only once the CI workflow's check runs are green. platformAutomerge is off globally: GitHub auto-merge is disabled on the repo (allow_auto_merge=false) and, if it were enabled without a ruleset requiring the CI checks, GitHub would merge before CI finishes. Renovate-native automerge merges only when every check run on the PR passes and internal renovate/* statuses are not the only checks (internalChecksAsSuccess=false), so the CI workflow must produce at least one check run on every Renovate PR (path filters inside jobs, never on.pull_request.paths)",
-      "matchUpdateTypes": ["patch", "pin", "digest"],
+      "description": "Only minor and patch releases of GitHub Actions and reusable workflows can merge after ci-ok. Review image updates and changes to a digest separately.",
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action", "workflow"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": null,
       "automerge": true
     },
     {
-      "description": "Also automerge minor bumps of the Renovate CLI pin (RENOVATE_VERSION, used only by CI). Renovate ships a minor several times a week, so each one would otherwise wait for a person. The renovate-config job runs the new version against renovate.json, so a broken release turns ci-ok red and the PR stays open; patches of the same pin already automerge, so this adds no new trust. Majors stay manual. Where the pin shares a group PR with other tools (CI tooling), the PR automerges only when every update in it may automerge",
-      "matchDatasources": ["github-releases"],
-      "matchPackageNames": ["renovatebot/renovate"],
-      "matchUpdateTypes": ["minor"],
+      "description": "Only CI tools in these files can merge after ci-ok. Keep the same tools in devcontainers and deployment scripts under owner review.",
+      "matchManagers": ["custom.regex", "pip-compile"],
+      "matchDatasources": ["github-releases", "node-version", "pypi"],
+      "matchFileNames": [".github/workflows/ci.yml", "tests/tool-versions.env", "tests/requirements.txt"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "groupName": null,
       "automerge": true
     },
     {
-      "description": "The Intel GPU device plugin (image_versions.intel_gpu_plugin, playbooks/10-intel-gpu) writes to the kubelet device-plugin directory and to /var/run/cdi on the node, and it sets the devices, mounts and environment of each pod that requests gpu.intel.com/i915. A person reviews each image update and checks its cosign signature (playbooks/10-intel-gpu/README.md, Risk). Never automerge. Own group, so that it does not hold back the other container images. Placed after the patch/pin/digest automerge rule so this automerge: false wins",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["intel/intel-gpu-plugin"],
-      "groupName": "Intel GPU device plugin",
-      "automerge": false
-    },
-    {
-      "description": "Group Kubernetes-related updates (k3s, Gateway API CRDs, kubectl binary/image) into one Monday-morning PR because k3s bumps are a node-rolling event. Regex form because minimatch globs never cross '/' (the old 'kubernetes**'/'k3s**' globs matched nothing). The datasource filter keeps the pypi kubernetes client, the kubernetes.core collection and the hashicorp/kubernetes provider out. Cron schedule (Mon 00:00-09:59 in `timezone`) only gates branch creation; existing branches still rebase",
+      "description": "The owner reviews the K3s and kubectl pins together on Monday.",
       "groupName": "Kubernetes",
-      "schedule": ["* 0-9 * * 1"],
-      "matchDatasources": ["github-releases", "docker"],
-      "matchPackageNames": ["/^kubernetes/", "/(^|/)kubectl$/", "/^k3s/"]
+      "schedule": ["* 7-11 * * 1"],
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["k3s-io/k3s", "kubernetes/kubernetes"]
     },
     {
-      "description": "kubectl must stay within +/-1 minor of the k3s cluster (k3s_version 1.37.x in inventory/production/group_vars/k3s_cluster/main.yml). Raise the ceiling when k3s moves to a new minor; tests/renovate/test_config.py asserts it equals <1.<k3s_minor+2>.0. Covers the kubectl binary (kubernetes/kubernetes releases) and the registry.k8s.io/kubectl image",
+      "description": "Keep kubectl within one minor version of K3s. Review the ceiling with each change to the Kubernetes line.",
       "matchDatasources": ["github-releases", "docker"],
       "matchPackageNames": ["kubernetes/kubernetes", "registry.k8s.io/kubectl"],
       "allowedVersions": "<1.39.0"
     },
     {
-      "description": "ansible-core 2.22 requires Python >= 3.13, but the CI jobs (PYTHON_VERSION) and the private suite run on Python 3.12. Raise the ceiling together with PYTHON_VERSION",
+      "description": "Keep ansible-core below 2.22.0 while CI uses Python 3.12.",
       "matchDatasources": ["pypi"],
       "matchPackageNames": ["ansible-core"],
       "allowedVersions": "<2.22.0"
     },
     {
-      "description": "CloudNativePG PostgreSQL (Keycloak and Open WebUI databases) is pinned as <minor>-standard-trixie@sha256:<index digest>. Docker versioning treats the text after the first hyphen as a compatibility suffix and needs the same precision, so only standard-trixie minors are proposed, never another flavour or OS, the bare 18.x tags or the timestamped builds. A new major makes CNPG run pg_upgrade on the live databases, so docker:enableMajor must not propose it: plan a major upgrade by hand",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ghcr.io/cloudnative-pg/postgresql"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
-    },
-    {
-      "description": "Hold the cloudnative-pg chart below 0.30.0. Chart 0.30.0 fails on the Ansible deploy path. playbooks/10-keycloak/tasks/cnpg-operator.yml upgrades the release with Helm --reuse-values. Helm then renders the new PodDisruptionBudget template of chart 0.30.0 with the values of the old chart. Those values have no podDisruptionBudget key, and the render stops with a nil pointer. CI does not find this fault, because no CI step upgrades a release with the values of the old chart. Remove this rule when the operator moves to Argo CD: Argo CD renders the chart with the chart defaults and the values in Git. No later rule sets allowedVersions for this chart",
-      "matchDatasources": ["helm"],
-      "matchPackageNames": ["cloudnative-pg"],
-      "allowedVersions": "<0.30.0"
-    },
-    {
-      "description": "Redis for Mailu (image_versions.mailu_redis) stays on 8.2, an extended release with security fixes until 2030-09-01; the later minors (8.4 to 8.10) are standard releases with shorter support. Move to a newer line by hand",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["docker.io/library/redis"],
-      "allowedVersions": "/^8\\.2\\./"
-    },
-    {
-      "description": "Redis for Argo CD (image_versions.argocd_redis) stays on 8.6, the Redis line of the argo-cd chart default; 8.8 and 8.10 exist and would otherwise be proposed. Move to a newer line when the chart does. The name is the chart's repository, the ECR Public mirror of the official image, so the Mailu rule above does not apply to it",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["ecr-public.aws.com/docker/library/redis"],
-      "allowedVersions": "/^8\\.6\\./"
-    },
-    {
-      "description": "Group Cilium updates into one Monday-morning PR: a CNI bump disrupts every node and is applied in the same window as k3s. Regex form for parity with the Kubernetes rule",
-      "groupName": "Cilium",
-      "schedule": ["* 0-9 * * 1"],
-      "matchPackageNames": ["/^cilium/"]
-    },
-    {
-      "description": "ghcr.io, quay.io, mcr.microsoft.com, ecr-public.aws.com and registry.k8s.io return no release timestamps (only Docker Hub does), so under the global minimumReleaseAge + timestamp-required their updates were parked in 'Pending Status Checks' until someone ticked the dashboard checkbox. Disable the age check for them so they get PRs like everything else",
+      "description": "These registries can omit the time of release. The owner reviews the images.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/**", "quay.io/**", "mcr.microsoft.com/**", "ecr-public.aws.com/**", "registry.k8s.io/**"],
       "minimumReleaseAge": null
     },
     {
-      "description": "Docker Hub serves tag timestamps to anonymous clients only for the first 1000 tags. library/redis (1200+) is bigger, so Renovate falls back to the registry tag list, which has no timestamps, and under the default timestamp-required its digest updates (rebuilds of the same tag) waited forever. Apply the 1-day age only when a timestamp exists (renovatebot/renovate#46925)",
+      "description": "Use the release age for images when the registry gives a time.",
       "matchDatasources": ["docker"],
       "minimumReleaseAgeBehaviour": "timestamp-optional"
     },
     {
-      "description": "k3s.orchestration is pinned to a git tag of k3s-io/k3s-ansible (requirements.yml, git-tags datasource): git ls-remote returns no timestamps, so under the global minimumReleaseAge (timestamp-required) every new k3s-ansible tag would sit in 'Pending Status Checks' forever. Public-only rule: the private repo has no git-tags dependency",
+      "description": "Git tags for the k3s.orchestration collection have no release time. The owner reviews each update.",
       "matchDatasources": ["git-tags"],
       "minimumReleaseAge": null
     },
     {
-      "description": "required_version is a floor, not a pin: bumping '>= x' on every Terraform patch release is noise (private PRs #150 #180 #190 #194, public #119 #123 #124 #126 were one-line churn) and, being typed 'patch', would automerge a raised minimum CLI version for every operator. Bump it by hand when a feature is needed; providers are still updated via required_providers",
+      "description": "The owner sets the minimum Terraform version by hand. Keep provider updates separate.",
       "matchManagers": ["terraform"],
       "matchDepTypes": ["required_version"],
       "enabled": false
-    },
-    {
-      "description": "One PR for all GitHub Actions digest/version bumps (helpers:pinGitHubActionDigests keeps the SHA + '# vX.Y.Z' comment current); separate PRs per action would eat the prConcurrentLimit. Never automerge: a moved upstream tag arrives as a digest update and its new code runs in CI, so a person reviews every action bump. Placed after the patch/pin/digest automerge rule so this automerge: false wins",
-      "matchManagers": ["github-actions"],
-      "groupName": "GitHub Actions",
-      "automerge": false
-    },
-    {
-      "description": "One PR for CI tooling: tests/tool-versions.env tool pins, tests/requirements.txt python pins and any env pins in workflows. Last rule so it wins over the datasource groups for files under tests/; matchManagers keeps the github-actions group separate",
-      "matchManagers": ["custom.regex", "pip_requirements"],
-      "matchFileNames": ["tests/**", ".github/workflows/**"],
-      "groupName": "CI tooling"
     }
   ],
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Generic `# renovate: datasource=… depName=… [packageName=…] [registryUrl=…] [extractVersion=…] [versioning=…]` marker (attributes in any order) above a `key: value`, `key = \"value\"`, `KEY=value` or Dockerfile `ARG KEY=value` line. A docker value may carry a digest (`\"<tag>@sha256:<digest>\"`): the tag is captured as currentValue and the digest as currentDigest, so Renovate updates both. Covers inventory versions.yml, terraform *.auto.tfvars, tests/tool-versions.env and other tests/ files, env pins in GitHub workflows, ARG pins in .devcontainer/Dockerfile and the tool pins in scripts/h3xinfra-setup-dependencies. Blank and plain comment lines between marker and key are tolerated (RE2 has no lookahead, so a second `# renovate:` marker or a commented-out key in that gap would be mis-attributed: tests/renovate/test_config.py forbids that)",
+      "description": "Generic `# renovate: datasource=… depName=… [packageName=…] [registryUrl=…] [extractVersion=…] [versioning=…]` marker (attributes in any order) above a `key: value`, `key = \"value\"`, `KEY=value` or Dockerfile `ARG KEY=value` line. A docker value may carry a digest (`\"<tag>@sha256:<digest>\"`): the tag is captured as currentValue and the digest as currentDigest, so Renovate updates both. Covers inventory versions.yml, tests/tool-versions.env and other tests/ files, env pins in GitHub workflows, ARG pins in .devcontainer/Dockerfile and the tool pins in scripts/h3xinfra-setup-dependencies. Blank and plain comment lines between marker and key are tolerated (RE2 has no lookahead, so a second `# renovate:` marker or a commented-out key in that gap would be mis-attributed: tests/renovate/test_config.py forbids that)",
       "managerFilePatterns": [
         "/(^|/)versions\\.ya?ml$/",
-        "/\\.auto\\.tfvars$/",
         "/(^|/)tests/.+\\.(env|ya?ml)$/",
         "/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/",
         "/(^|/)\\.devcontainer/Dockerfile$/",
@@ -189,12 +140,7 @@
   ],
   "hostRules": [
     {
-      "description": "helm.cilium.io is slow to serve its large index.yaml; Renovate's default timeout is already 60000 ms (60 s), so anything lower would shorten it",
-      "matchHost": "helm.cilium.io",
-      "timeout": 120000
-    },
-    {
-      "description": "ghcr.io tag listings for the OCI charts/images pinned here are paginated and occasionally slow; raise above the 60000 ms default (the previous 30000 halved it)",
+      "description": "Allow more time for the image tag list from ghcr.io.",
       "matchHost": "ghcr.io",
       "timeout": 90000
     }

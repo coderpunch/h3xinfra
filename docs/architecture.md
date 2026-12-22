@@ -4,27 +4,23 @@ This document describes the architecture of the H3x Kubernetes cluster infrastru
 
 ## Overview
 
-The cluster has a layered deployment. These are the layers:
-
-1. **Base Infrastructure** - Physical/virtual computers with network configuration
-2. **Kubernetes Layer** - K3s deployment with the correct configuration
-3. **Network Layer** - Cilium CNI with dual-stack support
-4. **Service Layer** - MetalLB for load balancing
-5. **Security Layer** - Health endpoints, Certificate Manager, External DNS
-6. **Ingress Layer** - Envoy Gateway (Gateway API) for HTTP routing, TLS termination, OIDC, and IP allowlists
-7. **Storage Layer** - SMB/CIFS CSI driver and Longhorn for persistent storage
-8. **Application Layer** - Mailu email server and Keycloak identity management
+The public repository supplies node configuration and K3s.
+The topology below describes an example with a separate GitOps
+deployment. The operator supplies the network, storage, platform
+and workloads. Match their revisions to the cluster configuration.
 
 ## Deployment Flow
 
-The imports in [stack-standup.yml](../playbooks/stack-standup.yml) give the
-authoritative order. This order includes PriorityClasses, the CoreDNS replica
-count after Cilium, and kured after Longhorn. Keycloak has its own deployment
-entry point. Provision its realm, clients and groups before the applications
-that use them. The [Keycloak guide](../playbooks/10-keycloak/README.md)
-describes this. [Argo CD](../playbooks/10-argocd/README.md) also has a separate
-deployment entry point. It runs after the Keycloak Terraform layer configures
-its Keycloak client.
+1. [Prepare the nodes and install K3s](../playbooks/stack-standup.yml).
+   The stack connects to the API and shows the cluster status.
+   Nodes can show `NotReady` before you install a CNI.
+2. Install the CNI. Check node readiness. Then run the separate
+   [CoreDNS play](../playbooks/01-k3s/coredns.yml).
+3. Install the platform from your deployment source.
+   Prepare storage and recover data before you start applications.
+4. Verify Keycloak and its database before you use the separate
+   [realm plan](../playbooks/10-keycloak/README.md). Verify the
+   clients before you enable the applications that use them.
 
 ## Node Topology
 
@@ -86,11 +82,8 @@ The core layer creates no general-purpose pool.
 
 ### Core Platform Services
 
-The [overview](../README.md#overview) lists the platform components. Their
-chart and image pins are in
-[`inventory/production/group_vars/all/versions.yml`](../inventory/production/group_vars/all/versions.yml).
-These pins are repository inputs. They are not evidence of the versions that
-run in a cluster.
+Use the platform repository for charts, image pins, deployment rules
+and client access. Verify the live image digests after each update.
 
 ### Application Services
 - **Mailu**: Self-hosted email server with web interface
@@ -109,17 +102,6 @@ run in a cluster.
 
 ## Deployment Patterns
 
-### Custom Helm Charts
-The project uses bespoke charts to manage configuration. There are three types of chart:
-
-- **Pre-deployment charts**: Create Secrets, ConfigMaps, and prerequisites.
-- **Main deployment charts**: Deploy the primary applications with upstream charts.
-- **Post-deployment charts**: Configure ClusterIssuers, more resources, and integrations.
-
-### Component Naming Convention
-All releases use this name pattern: `h3xinfra-{component}-{phase}`
-- Example: `h3xinfra-metallb-main`, `h3xinfra-certmanager-post`
-
 ### Network Interface Configuration
 The cluster uses the primary network interface: `eth0` (or your primary interface).
 This setting is important for the Cilium IPv6 multicast device configuration.
@@ -130,7 +112,7 @@ This setting is important for the Cilium IPv6 multicast device configuration.
 - A dedicated configuration controls anonymous access to health endpoints.
 - cert-manager automatically manages the TLS certificates with Let's Encrypt.
 - ExternalDNS automatically manages the DNS records with Cloudflare.
-- Ansible Vault encrypts all secrets.
+- Keep credentials in protected storage. Use Ansible Vault for inventory secrets.
 - The Mailu email server includes an SMTP relay configuration for external delivery.
 - Keycloak gives centralized identity and access management.
 - Longhorn storage includes an encrypted backup to a CIFS share.

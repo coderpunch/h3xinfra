@@ -1,9 +1,8 @@
 # Retire the bundled local-path provisioner
 
 Both inventories add `local-storage` to the `disable` list of K3s. This changes
-only the bundled storage component. The `04-health` chart, the namespace PSA
-labels, the explicit `GET /livez` grant and the anonymous health check stay in
-place.
+only the bundled storage component. Keep the platform health checks,
+the namespace PSA labels and the explicit `GET /livez` grant.
 
 K3s [`--disable` uninstalls a packaged component](https://docs.k3s.io/installation/packaged-components#using-the---disable-flag)
 and removes its manifest from the K3s server. It does more than stop future

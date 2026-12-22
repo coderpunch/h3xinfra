@@ -1,22 +1,13 @@
 # H3x Infra Kubernetes Cluster
 
-This project deploys and manages a production-ready dual-stack (IPv4/IPv6) K3s cluster with Ansible automation.
-
 ## Overview
 
-This project gives Ansible playbooks and configurations to deploy and manage a K3s cluster. The cluster has separate control-plane nodes and agent nodes. It has these items:
-
-- Dual-stack IPv4/IPv6 networking
-- Cilium CNI for networking with eBPF
-- MetalLB for load balancing
-- cert-manager for automatic TLS certificates
-- ExternalDNS for automatic DNS management
-- Envoy Gateway (Gateway API) for HTTP routing, TLS termination, and OIDC
-- Longhorn for persistent storage with CIFS backup
-- Mailu for self-hosted email services
-- Keycloak for identity and access management
-- Argo CD for GitOps delivery with native Keycloak SSO (a separate deployment)
-- Automatic node preparation and updates
+Use this repository to prepare the nodes and install K3s.
+The example inventory uses IPv4 and IPv6. It disables Flannel.
+You must supply the CNI, platform services and applications separately.
+For a new cluster, install a CNI before you scale CoreDNS.
+The [Keycloak realm module](playbooks/10-keycloak/README.md) needs a
+Keycloak server and its own protected state.
 
 ## Documentation
 
@@ -27,35 +18,14 @@ This project gives Ansible playbooks and configurations to deploy and manage a K
 
 ## Project Structure
 
-```
-├── bin/                   # Helper scripts
-├── docs/                  # Documentation
-├── inventory/             # Structured Ansible inventory
-│   ├── production/        # Production environment
-│   │   ├── hosts.yml      # Host definitions
-│   │   ├── group_vars/    # Group variables
-│   │   └── host_vars/     # Host variables
-│   └── README.md          # Inventory documentation
-├── playbooks/             # Ansible playbooks
-│   ├── stack-standup.yml  # Master deployment playbook
-│   ├── stack-teardown.yml # Master teardown playbook
-│   ├── 00-prep/           # Server preparation
-│   ├── 01-k3s/            # K3s installation
-│   ├── 02-cilium/         # Cilium CNI
-│   ├── 03-metallb/        # MetalLB load balancer
-│   ├── 04-health/         # Health endpoint config
-│   ├── 05-certmanager/    # Certificate management
-│   ├── 06-externaldns/    # External DNS with Cloudflare
-│   ├── 07-gateway/        # Envoy Gateway (Gateway API) controller
-│   ├── 08-smb/            # SMB/CIFS CSI driver
-│   ├── 09-longhorn/       # Longhorn storage system
-│   ├── 10-mailu/          # Self-hosted email server
-│   ├── 10-keycloak/       # Keycloak identity provider (Operator + CNPG)
-│   ├── 10-argocd/         # Argo CD with native Keycloak SSO (separate deployment)
-│   └── 99-utils/          # Utility playbooks
-└── README.md              # This file
-```
-
+| Path | Purpose |
+| --- | --- |
+| [inventory](inventory/README.md) | Example inventory and variable layout |
+| [stack-standup.yml](playbooks/stack-standup.yml) | Node preparation, K3s installation, connection and status |
+| [00-prep](playbooks/00-prep/standup.yml) | Operating system, storage and node settings |
+| [01-k3s](playbooks/01-k3s/README.md) | K3s install, restart checks, API settings and node utilities |
+| [10-keycloak](playbooks/10-keycloak/README.md) | Realm, clients and groups in Terraform |
+| [99-utils](playbooks/99-utils/) | Connection, checks and maintenance |
 
 ## Continuous Integration
 
@@ -66,18 +36,15 @@ credentials of a private repository. The `minimal` job runs these checks:
 - `renovate-config-validator`
 - yamllint
 - `ansible-playbook --syntax-check` against `inventory/production`
-- `helm lint`/`template` of the charts under `playbooks/*/charts`
 - Local behavior tests in each `playbooks/*/tests` directory
 - `terraform validate` for `playbooks/10-keycloak/terraform`
 
-Monitor only one check: `ci-ok`.
-The Renovate automerge waits for this check. The tool versions are `env:` pins with
-`# renovate:` markers at the top of the workflow.
+Require the `ci-ok` check on `main`.
+GitHub can merge [some Renovate updates](CONTRIBUTING.md#renovate)
+after this check passes. See the tool pins and their `# renovate:`
+markers at the top of the workflow.
 
 ## Maintenance
-
-See the [Argo CD layer guide](playbooks/10-argocd/README.md) for Keycloak client
-configuration, deployment, access controls and recovery.
 
 See the [Operations Guide](docs/operations.md) for detailed maintenance procedures.
 
@@ -85,13 +52,11 @@ See the [Operations Guide](docs/operations.md) for detailed maintenance procedur
 
 - SSH access to all nodes with the login 'ansible'
 - Ansible on the Ansible controller
-- kubectl and Helm for Kubernetes management
+- kubectl for the cluster checks
 - A correctly configured inventory in `inventory/production/` (see `inventory/README.md`)
-- A DNS provider API token (for example, Cloudflare) for automatic DNS management
 - An Ansible Vault password file for encrypted secrets
 
-The Kubernetes playbooks prepare `~/.kube/config`. The private Terraform
-providers also use this file. `KUBECONFIG` and `K8S_AUTH_KUBECONFIG` must be
+The connection playbook can replace `~/.kube/config`. `KUBECONFIG` and `K8S_AUTH_KUBECONFIG` must be
 unset, or they must name that exact absolute file. The playbooks reject file
 lists and other paths. Before they configure the connection, they also reject
 separate context overrides. To use the configured current context, run:
@@ -124,20 +89,24 @@ The devcontainer gives these items:
 
 In the devcontainer, you can use these commands directly:
 ```bash
-h3xinfra-deploy-stack      # Deploy complete infrastructure
+h3xinfra-deploy-stack      # Prepare the nodes and install K3s
 kube-connect              # Connect to Kubernetes cluster
 h3xinfra-gen-pass [name]   # Generate a named vault-encrypted password
 ```
 
 ## Quick Start
 
-1. **Configure Inventory**: Configure your inventory in `inventory/production/`. For the structure, see `inventory/README.md`.
-2. **Configure secrets**: Add vault-encrypted variables to the inventory. `ansible.cfg` uses `bin/h3xinfra-vault-pass` to get the Vault password.
-3. **Deploy the complete stack**:
-   ```bash
-   h3xinfra-deploy-stack
-   ```
-4. Connect to the cluster:
-   ```bash
-   kube-connect
-   ```
+1. Configure the [inventory](inventory/README.md). Verify SSH host keys.
+   Supply the Vault password on the controller. Keep it outside Git.
+2. Review the [K3s prerequisites](playbooks/01-k3s/README.md).
+   Check the target inventory and the cluster endpoint. Back up the
+   kubeconfig before you start. The connection play can replace it.
+3. For a new installation, run `h3xinfra-deploy-stack` from the
+   devcontainer. This command uses one Ansible fork.
+4. Install the CNI separately. Verify access to the API. Check the
+   nodes with `kubectl get nodes`. Require `Ready` on each node.
+5. Check that two nodes can run CoreDNS. Then run
+   `ansible-playbook -i inventory/production playbooks/01-k3s/coredns.yml --forks 1`.
+   For one node, set `coredns.replicas` to `1` first.
+6. Verify the DNS Pods. Test a DNS query from a Pod.
+   Use your platform procedure for all other services.

@@ -1,24 +1,8 @@
 ---
-cilium:
-  namespace: "kube-system"
-  release_name_prefix: "h3xinfra-cilium"
-
-  # Optional. API server address for the Cilium agents and the operator.
-  # It must not use a Service. Set it before you disable the K3s
-  # kube-proxy: playbooks/02-cilium/KUBE-PROXY-REPLACEMENT.md.
-  # k8s_service_host: "k8s-api.example.com"
-  # k8s_service_port: 6443
-
-  # Optional host firewall (playbooks/02-cilium/HOST-FIREWALL.md). Off by
-  # default. Turn it on in stages: enabled first, then one node at a time.
-  host_firewall:
-    enabled: false
-    # Kubernetes node names that enforce the host policy.
-    enforce_nodes: []
-    # Site ranges to trust in addition to private and link-local ranges.
-    # The global IPv6 prefix of the node network is required before a node
-    # gets the label. Add other trusted LAN prefixes too.
-    extra_trusted_cidrs:
-      ipv4: []
-      ipv6:
-        - "2001:db8:7c20:a470::/60"
+# The K3s kube-proxy check reads this inventory field.
+# Set it only after you verify the direct endpoint in the installed CNI.
+# Keep kube-proxy active when there is no direct endpoint.
+cilium: {}
+# Example for a CNI with a direct API endpoint
+# cilium:
+#   k8s_service_host: "k8s-api.example.com"

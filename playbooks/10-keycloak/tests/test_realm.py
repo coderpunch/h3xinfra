@@ -1,4 +1,4 @@
-"""Check the split of standup.yml (operator and charts) and realm.yml (Terraform plan).
+"""Check the Keycloak realm plan after the cluster releases leave Ansible.
 
 Parses the files only. No Ansible playbook and no Terraform command runs.
 """
@@ -8,7 +8,6 @@ import unittest
 import yaml
 
 LAYER = Path(__file__).resolve().parents[1]
-STANDUP = yaml.safe_load((LAYER / "standup.yml").read_text())
 REALM = yaml.safe_load((LAYER / "realm.yml").read_text())
 TFVARS = "{{ terraform_dir }}/terraform.tfvars.json"
 
@@ -25,12 +24,9 @@ def terraform_commands(plays):
 
 
 class RealmSplit(unittest.TestCase):
-    def test_standup_keeps_only_the_operator_and_chart_play(self):
-        self.assertEqual([play.get("import_playbook") or play["name"] for play in STANDUP],
-                         ["../99-utils/kube-connect.yml", "Deploy Keycloak (Operator + CNPG)"])
-        # The parsed tasks, without the comments.
-        tasks = yaml.safe_dump(STANDUP)
-        self.assertFalse("terraform" in tasks or "tfvars" in tasks, "standup.yml must not run Terraform")
+    def test_only_the_realm_play_remains(self):
+        self.assertEqual(list(LAYER.glob("*.yml")), [LAYER / "realm.yml"])
+        self.assertFalse((LAYER / "charts").exists())
 
     def test_realm_playbook_is_one_play_without_a_cluster_connection(self):
         # A stack imports realm.yml when a GitOps tool owns the Keycloak
