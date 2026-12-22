@@ -2,7 +2,7 @@
 # Trigger a rolling reboot of every node in the K3s cluster by creating
 # the /var/run/reboot-required sentinel that kured watches.
 #
-# kured (deployed by the 10-kured layer) picks up the sentinel, acquires
+# kured picks up the sentinel, acquires
 # the cluster lock annotation, and reboots nodes one at a time — draining
 # pods, waiting for Longhorn replica migration + CNPG primary failover,
 # rebooting, waiting for Ready, uncordoning. Then it moves to the next.
@@ -14,7 +14,7 @@
 #     boot to take effect.
 #
 # Prerequisites:
-#   - 10-kured layer deployed and DaemonSet Ready
+#   - kured DaemonSet Ready
 #   - Longhorn configured with
 #     `nodeDrainPolicy: block-for-eviction-if-contains-last-replica`
 #   - 3-replica Longhorn volumes (so drain has a healthy quorum to fall back to)

@@ -1,4 +1,0 @@
----
-smb:
-  namespace: "kube-system"
-  release_name_prefix: "h3xinfra-smb"

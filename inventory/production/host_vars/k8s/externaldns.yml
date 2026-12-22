@@ -1,7 +1,0 @@
----
-externaldns:
-  namespace: "external-dns"
-  release_name_prefix: "h3xinfra-externaldns"
-  domain_filters:
-  - "example.com"
-  - "subdomain.example.com"

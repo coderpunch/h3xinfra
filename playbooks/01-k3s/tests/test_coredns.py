@@ -44,10 +44,11 @@ class CoreDNSLayerTests(unittest.TestCase):
         self.assertLess(names.index("Define the CoreDNS PodDisruptionBudget"),
                         names.index("Scale the K3s CoreDNS Deployment"))
 
-    def test_stack_runs_the_layer_after_the_cni(self):
+    def test_dns_scale_is_a_separate_step_after_cni_installation(self):
         imports = [p.get("import_playbook") for p in yaml.safe_load(STACK.read_text())]
-        self.assertIn("01-k3s/coredns.yml", imports)
-        self.assertGreater(imports.index("01-k3s/coredns.yml"), imports.index("02-cilium/standup.yml"))
+        self.assertNotIn("01-k3s/coredns.yml", imports)
+        self.assertEqual(yaml.safe_load(PLAYBOOK.read_text())[0]["import_playbook"],
+                         "../99-utils/kube-connect.yml")
         k3s = [p.get("import_playbook") for p in yaml.safe_load((LAYER / "standup.yml").read_text())]
         self.assertNotIn("coredns.yml", k3s)
 

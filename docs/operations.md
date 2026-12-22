@@ -59,9 +59,8 @@ that takes the lock just before 12:00 can reboot up to about 16 minutes after
 12:00. This is the drain timeout (15 minutes) and the reboot delay (1
 minute). Kured reboots one node at a time. After the node is Ready again,
 kured keeps the lock for 20 minutes. The lock expires 45 minutes after kured
-takes it. Then the next node can take the lock. An alert that matches
-`kured.alert_filter_regexp` and fires stops the next reboot. The defaults are
-in `playbooks/10-kured/standup.yml`.
+takes it. Then the next node can take the lock. Check the kured alert filter and the lock
+in your platform deployment before you start node maintenance.
 
 `00-prep` also installs `h3xinfra-patching-metrics.timer`. Every 15 minutes it
 writes `/var/lib/node_exporter/textfile_collector/h3xinfra_patching.prom`:
@@ -76,18 +75,16 @@ writes `/var/lib/node_exporter/textfile_collector/h3xinfra_patching.prom`:
 To check the cluster health, run this command:
 
 ```bash
-ansible-playbook playbooks/99-utils/cluster-status.yml
+ansible-playbook playbooks/99-utils/cluster-status.yml --forks 1
 ```
 
 ## Utility Scripts
 
-### Deploy Complete Stack
+### Install K3s
 
-To deploy the full cluster, use this script:
-
-```bash
-h3xinfra-deploy-stack
-```
+See [Quick Start](../README.md#quick-start) for the prerequisites.
+The helper `h3xinfra-deploy-stack` prepares the nodes and installs K3s.
+It can replace the local kubeconfig. Use only one Ansible fork.
 
 ### Generate Passwords
 
@@ -103,57 +100,45 @@ The optional argument is the variable name. Its default is `password`. The
 command prints only the encrypted value. The helper uses the Vault password
 resolver from `ansible.cfg`.
 
-### Read One Vaulted Value
-
-To read one inline `!vault` inventory value, replace `variable_name` below
-with its inventory key:
-
-```bash
-ansible k8s -m ansible.builtin.debug -a var=variable_name
-```
-
-`ansible-vault view` reads only whole encrypted files. It does not read inline
-`!vault` values.
-
 ## Component Management
 
-### Deploy Complete Cluster
+### Install the nodes
+
+Verify the [inventory](../inventory/README.md) and the SSH host keys.
+Check the [K3s requirements](../playbooks/01-k3s/README.md).
+For a fresh installation, run this command from the repository root.
 
 ```bash
-ansible-playbook playbooks/stack-standup.yml
+ansible-playbook -i inventory/production playbooks/stack-standup.yml --forks 1
 ```
 
-The stack skips each layer whose name is in the inventory list
-`gitops_owned`. A GitOps tool, for example Argo CD, owns these components.
-See the [inventory guide](../inventory/README.md).
+The stack ends with a status check. Install the CNI separately.
+The example inventory disables Flannel and keeps kube-proxy active.
+Keep access to the node consoles during a network change.
+Check CNI health, the API and node readiness.
+Verify that two nodes can run CoreDNS. For one node,
+set `coredns.replicas` to `1` before you run the next command.
+
+```bash
+ansible-playbook -i inventory/production playbooks/01-k3s/coredns.yml --forks 1
+kubectl -n kube-system rollout status deployment/coredns
+```
+
+Check a DNS query from a Pod. Use your platform repository for
+applications, storage and other services. Keep the
+[realm plan](../playbooks/10-keycloak/README.md) separate.
 
 ### Tear Down Cluster
 
-Every teardown playbook stops at the start unless you give the confirmation phrase `-e confirm_destroy=yes-destroy-data`.
+**WARNING.** A K3s reset can destroy the cluster and access to its data.
+Never use the reset for an update, a rollback or a change of ownership.
+The stack has no cleanup procedure for platform resources.
+Only the owner can authorize removal. Verify the target, backups,
+external services and data recovery procedure first.
 
-> **WARNING:** Do not set `confirm_destroy` in the inventory. If you do, every teardown can start without confirmation and delete volume data.
-
-```bash
-ansible-playbook playbooks/stack-teardown.yml -e confirm_destroy=yes-destroy-data
-```
-
-## Individual Component Management
-
-Use the directory of the layer that you need. Deploy its prerequisites in the
-order that [stack-standup.yml](../playbooks/stack-standup.yml) gives. Before you
-deploy a layer, read its guide for recovery, state and teardown constraints.
-
-WARNING: A direct run of a layer playbook does not read `gitops_owned`. Do
-not run the playbook of a layer that is in that list.
-
-For example:
-
-```bash
-layer=07-gateway
-ansible-playbook "playbooks/$layer/standup.yml"
-# Destructive: the confirmation requirement above also applies to one layer.
-ansible-playbook "playbooks/$layer/teardown.yml" -e confirm_destroy=yes-destroy-data
-```
+Both `playbooks/stack-teardown.yml` and `playbooks/01-k3s/teardown.yml`
+start with a confirmation check. Never set `confirm_destroy` in inventory.
+Give the confirmation phrase only for the approved removal.
 
 ## Troubleshooting
 

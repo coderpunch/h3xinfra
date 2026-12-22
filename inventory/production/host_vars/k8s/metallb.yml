@@ -1,4 +1,0 @@
----
-metallb:
-  namespace: "metallb-system"
-  release_name_prefix: "h3xinfra-metallb"

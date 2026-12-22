@@ -5,8 +5,7 @@ cluster that already runs, this change uninstalls the local-path provisioner
 and its StorageClass. It is an attended change to the storage and the control
 plane. Before you deploy `01-k3s`, complete the
 [consumer checks, serial rollout and recovery procedure](LOCAL-STORAGE.md).
-The `04-health` chart, the PSA labels and the explicit `GET /livez` grant and
-check stay in place.
+Keep the platform health checks, Pod Security labels and `GET /livez` grant.
 
 # K3s Install
 
@@ -441,30 +440,11 @@ skip all checks. By default, this list has `kube-system`. Kubernetes also
 writes no audit annotations and shows no warnings for pods in an exempt
 namespace.
 
-Each layer playbook labels its own namespace. It sets `audit` and `warn` to
-`restricted`. It sets `enforce` to the strictest level that the pods of the
-namespace pass:
-
-| Namespace variable | `enforce` | Reason |
-| --- | --- | --- |
-| `cilium.namespace` | `privileged` | hostNetwork, hostPath, host ports, a privileged init container, NET_ADMIN/SYS_ADMIN |
-| `cilium-secrets` | `restricted` | No pods run in this namespace. The Cilium chart creates it and sets the labels (`secretsNamespaceLabels` in `02-cilium/cilium-values.yaml`). |
-| `metallb.namespace` | `privileged` | L2 speaker: hostNetwork, NET_RAW |
-| `certmanager.namespace` | `restricted` | All pods pass `restricted`. |
-| `externaldns.namespace` | `restricted` | All pods pass `restricted`. |
-| `gateway.namespace` | `restricted` by default | Review the controller, the certgen hook and the generated proxy Pods through the [attended Gateway PSA gate](../07-gateway/README.md#attended-deployment-gate). |
-| `longhorn.namespace` | `privileged` | Privileged containers, hostPath `/dev`, `/proc`, `/var/lib/longhorn` |
-| `argocd.namespace` | `restricted` | All pods pass `restricted`. |
-| `keycloak.namespace` | `privileged` (opt-in `baseline`) | The operators generate the Keycloak and PostgreSQL pods. |
-| `kured.namespace` | `privileged` | Privileged container, hostPID |
-| `mailu.namespace` | `baseline` | The containers do not set the `restricted` fields. |
-| `default`, `kube-public`, `kube-node-lease` | `restricted` | No pods run in these namespaces. `04-health` sets the labels. |
-
-The Cilium, MetalLB, Longhorn and kured namespaces always use the
-`privileged` level. To change the `enforce` level of another namespace, set
-`<service>.pod_security_enforce` in the inventory. For
-`default`, `kube-public` and `kube-node-lease`, use
-`health.pod_security_enforce`.
+Verify the labels on each namespace against the platform source.
+Set `audit` and `warn` to `restricted`. For `enforce`, check the Pods
+that the workloads, operators and hooks create. Some workloads require
+privileged access. Examples include the CNI agents, storage drivers and
+reboot daemon. Verify the exact exemptions in the API configuration.
 
 `kubectl debug node/<node>` creates a pod with access to the node in the
 current namespace. The `restricted` level in `default` rejects this pod. Add
@@ -475,24 +455,18 @@ add new Pod Security checks. Then Kubernetes can reject new pods in an
 enforced namespace. Before you update K3s, read the Pod Security Standards
 changes in the Kubernetes release notes.
 
-The restricted default of the gateway namespace takes effect only after
-deployment. Before you change the live namespace, follow its
-[attended admission and rollout checks](../07-gateway/README.md). A merge of
-the source does not make the enforcement live.
+Before you change the policy of a namespace, test the proposed label
+against the API. For example, use a server preview for Keycloak.
 
-To make an opt-in level active, do these steps:
+```sh
+kubectl label --dry-run=server --overwrite namespace keycloak \
+  pod-security.kubernetes.io/enforce=baseline
+```
 
-1. Make sure that you deployed the layer and that its pods run.
-2. Run a server-side dry run of the new label:
-
-   ```sh
-   kubectl label --dry-run=server --overwrite namespace keycloak \
-     pod-security.kubernetes.io/enforce=baseline
-   ```
-
-3. If the command shows a warning for a pod, fix the pod before you continue.
-4. Set `keycloak.pod_security_enforce: baseline` in the inventory.
-5. Run the layer playbook again.
+Check the warnings. Check the Pod templates and the generated Pods.
+Include the certificate Job and the proxies for a Gateway change.
+Correct any violation first. Make the change in the deployment
+source of the namespace. Check admission again after deployment.
 
 The warnings show only the pods that exist at that time. A controller can
 create other pods later, for example during an update.
@@ -782,9 +756,9 @@ in such a pod, for example `dockerd`, gets root access only in its virtual
 machine.
 
 A Kata pod gets to a Service only through the per-packet LB of Cilium.
-`playbooks/02-cilium` limits socket LB to the host network namespace for this
-reason. See
-[Socket LB and Pods](../02-cilium/KUBE-PROXY-REPLACEMENT.md#socket-lb-and-pods).
+In the Cilium configuration, keep `socketLB.hostNamespaceOnly: true`
+for this use. Verify a Service request from a Kata Pod after each
+network change.
 
 Set `kata_ci_enabled: true` in the `host_vars` of each node that needs the
 runtime. The default is `false`. With `false`, the playbook removes the

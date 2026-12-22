@@ -31,7 +31,7 @@
         enabled: true
     
     # UFW stays off. For node ingress filtering, use the Cilium host firewall
-    # (cilium.host_firewall, see playbooks/02-cilium/HOST-FIREWALL.md).
+    # in the network configuration. Verify access to each node separately.
     - name: Disable UFW
       service:
         name: ufw

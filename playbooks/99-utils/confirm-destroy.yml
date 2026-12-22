@@ -5,9 +5,8 @@
 #
 #   ansible-playbook playbooks/<NN-name>/teardown.yml -e confirm_destroy=yes-destroy-data
 #
-# Teardowns delete Helm releases, namespaces, PVCs, CRDs (Longhorn: every
-# volume on the cluster) and the k3s install itself, so a typo in a playbook
-# path must never be enough to start one.
+# The K3s reset can destroy cluster state and access to volumes.
+# A typo in a playbook path must never be enough to start it.
 #
 # Give the phrase with -e only. Never set confirm_destroy in inventory: that
 # would arm every teardown permanently.
