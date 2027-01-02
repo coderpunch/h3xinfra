@@ -167,19 +167,29 @@ release time. See the exceptions for Git tags and images.
 
 Keep GitHub auto-merge on and require `ci-ok` on `main`.
 Do not add a `paths` filter to `on.pull_request` in `ci.yml`.
-GitHub can merge a pull request after the check passes, also after
+GitHub merges an automatic update after the check passes, also after
 11:59 UTC.
 
-Only patch and minor updates of these dependencies can merge
-automatically.
+These updates merge automatically. The second list gives the exceptions.
 
-- GitHub Actions and reusable workflows
-- CI tool pins in [ci.yml](.github/workflows/ci.yml)
+- Patch and minor updates
+- New pins
+- Updates of an image to a new digest
 
-The owner reviews all other updates. These include major updates,
-new pins, digest changes, images and K3s. Keep the same review for
-Ansible collections, root Python requirements, devcontainer tools,
-installation scripts and Terraform providers.
+These updates wait for the owner:
+
+- Major updates.
+- Minor updates of K3s and `kubectl`. Renovate keeps them in a separate
+  pull request. Thus, they do not block a patch update.
+- Updates of a GitHub Action to a new digest for the same version. A moved
+  action tag can be an attack.
+- Updates of the `k3s.orchestration` collection. Its Git tags have no
+  release time, and its roles run as root on each node. Before you merge,
+  compare `playbooks/01-k3s/standup.yml` with `playbooks/site.yml` in the
+  collection.
+
+CI does not build the devcontainer. If an update of its image or tools
+causes a fault, the next build of the devcontainer shows it.
 
 Use `devcontainer upgrade` for features. Set the Terraform
 `required_version` by hand. Review the `kubectl` ceiling with each

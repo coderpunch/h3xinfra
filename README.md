@@ -35,12 +35,13 @@ credentials of a private repository. The `minimal` job runs these checks:
 
 - `renovate-config-validator`
 - yamllint
+- Installation of the packages in `requirements.txt` and `requirements.yml`
 - `ansible-playbook --syntax-check` against `inventory/production`
 - Local behavior tests in each `playbooks/*/tests` directory
 - `terraform validate` for `playbooks/10-keycloak/terraform`
 
 Require the `ci-ok` check on `main`.
-GitHub can merge [some Renovate updates](CONTRIBUTING.md#renovate)
+GitHub merges [most Renovate updates](CONTRIBUTING.md#renovate)
 after this check passes. See the tool pins and their `# renovate:`
 markers at the top of the workflow.
 
